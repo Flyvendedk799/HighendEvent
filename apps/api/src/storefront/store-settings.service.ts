@@ -128,10 +128,15 @@ export class StoreSettingsService {
       await Promise.all([
         this.prisma.tenant.findUnique({ where: { id: tenantId } }),
         this.prisma.store.findFirst({ where: { tenantId }, include: { theme: true } }),
-        this.prisma.product.count({ where: { tenantId, isActive: true } }),
+        this.prisma.product.count({
+          where: {
+            tenantId, isActive: true, stockQty: { gt: 0 }, dailyPriceMinor: { gt: 0 },
+            category: { tenantId, isActive: true },
+          },
+        }),
         this.prisma.category.count({ where: { tenantId, isActive: true } }),
         this.prisma.productImage.count({ where: { product: { tenantId } } }),
-        this.prisma.location.findFirst({ where: { tenantId, isPrimary: true } }),
+        this.prisma.location.findFirst({ where: { tenantId, isPrimary: true, isActive: true } }),
         this.prisma.deliverySetting.findFirst({
           where: { tenantId, type: "DELIVERY", isActive: true },
         }),
@@ -161,8 +166,8 @@ export class StoreSettingsService {
         key: "products",
         label: "Publish something to rent",
         done: productCount > 0,
-        href: "/admin/products",
-        detail: `${productCount} published`,
+        href: categoryCount ? "/admin/products/new" : "/admin/categories",
+        detail: productCount ? `${productCount} published with stock and a daily rate` : "Add stock and a daily rate in an active category",
         required: true,
       },
       {
@@ -177,13 +182,13 @@ export class StoreSettingsService {
         key: "payouts",
         label: "Connect Stripe so you can be paid",
         done: tenant.connectOnboarded,
-        href: "/admin/settings",
+        href: "/admin/settings?tab=payments",
         detail: tenant.connectOnboarded ? "Payouts enabled" : "Not connected",
         required: true,
       },
       {
         key: "theme",
-        label: "Set your brand colours",
+        label: "Choose a storefront theme",
         done: Boolean(store.theme && Object.keys(store.theme.tokens ?? {}).length > 0),
         href: "/admin/theme",
         detail: store.theme?.name ?? "Not set",
@@ -191,11 +196,11 @@ export class StoreSettingsService {
       },
       {
         key: "location",
-        label: "Add your pickup location",
-        done: Boolean(location),
+        label: delivery ? "Set a primary delivery origin with coordinates" : "Add your pickup location",
+        done: Boolean(location && (!delivery || (location.latitude != null && location.longitude != null))),
         href: "/admin/locations",
         detail: location?.name ?? "Not set",
-        required: delivery ? true : false,
+        required: Boolean(delivery),
       },
       {
         key: "support",
@@ -209,7 +214,7 @@ export class StoreSettingsService {
         key: "domain",
         label: "Connect your own domain",
         done: domains.some((domain) => domain.verified),
-        href: "/admin/settings",
+        href: "/admin/settings?tab=domains",
         detail: domains.length
           ? domains.map((d) => `${d.hostname} (${d.verified ? "verified" : "pending"})`).join(", ")
           : tenantSubdomain(tenant.slug),

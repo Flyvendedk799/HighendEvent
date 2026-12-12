@@ -1,9 +1,9 @@
+import { adminStorefront } from "@/lib/admin-storefront";
 import { AdminShell } from "@/components/admin-shell";
 import { logoutAction } from "@/lib/auth-actions";
 import { requireStaff } from "@/lib/session";
-import { serverGet, serverGetList } from "@/lib/server-api";
-import { isApiError } from "@/lib/api";
-import type { Booking, StorefrontBootstrap } from "@/lib/types";
+import { serverGetList } from "@/lib/server-api";
+import type { Booking } from "@/lib/types";
 
 /** Bookings starting or ending today are what staff need to see the moment they log in. */
 async function attentionCount(): Promise<number> {
@@ -20,23 +20,13 @@ async function attentionCount(): Promise<number> {
   }
 }
 
-async function loadBootstrap(): Promise<StorefrontBootstrap | null> {
-  try {
-    return await serverGet<StorefrontBootstrap>("/storefront/bootstrap");
-  } catch (err) {
-    // A brand-new tenant has no store row yet; the console still has to render.
-    if (isApiError(err)) return null;
-    throw err;
-  }
-}
-
 export default async function AdminConsoleLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const session = await requireStaff();
-  const [bootstrap, attention] = await Promise.all([loadBootstrap(), attentionCount()]);
+  const [{ bootstrap, origin }, attention] = await Promise.all([adminStorefront(), attentionCount()]);
 
   async function logout() {
     "use server";
@@ -51,6 +41,7 @@ export default async function AdminConsoleLayout({
       staffRole={session.staffRole ?? "STAFF"}
       attentionCount={attention}
       payoutsReady={bootstrap?.tenant.connectOnboarded ?? false}
+      storefrontUrl={origin || "/"}
       primaryDomain={bootstrap?.tenant.primaryDomain ?? null}
       logout={logout}
     >

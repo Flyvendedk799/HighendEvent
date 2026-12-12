@@ -105,6 +105,17 @@ export function middleware(request: NextRequest) {
       url.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
       return NextResponse.redirect(url);
     }
+
+    // Apex signup keeps the owner on this host. Public catalog reads need a routing
+    // hint too. Protected API routes still verify the token and tenant membership.
+    if (
+      surface.kind === "marketing" &&
+      guard === "staff" &&
+      session.tenantSlug &&
+      /^[a-z0-9-]{1,63}$/.test(session.tenantSlug)
+    ) {
+      requestHeaders.set("x-tenant-slug", session.tenantSlug);
+    }
   }
 
   if (surface.kind === "platform") {

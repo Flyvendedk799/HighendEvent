@@ -87,7 +87,7 @@ export function ProductForm({
             name="categoryId"
             label="Category"
             required
-            defaultValue={product?.categoryId ?? ""}
+            defaultValue={product?.categoryId ?? (categories.length === 1 && categories[0]?.isActive ? categories[0].id : "")}
             error={err.categoryId}
             placeholder={categories.length ? "Choose a category" : "Create a category first"}
             options={categories.map((c) => ({ value: c.id, label: c.name }))}

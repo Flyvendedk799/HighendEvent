@@ -94,6 +94,7 @@ export type AdminShellProps = {
   attentionCount?: number;
   /** Sidebar lamps — either the shop can take money and be found, or it cannot. */
   payoutsReady?: boolean;
+  storefrontUrl: string;
   primaryDomain?: string | null;
   logout: () => Promise<void>;
   children: ReactNode;
@@ -106,6 +107,7 @@ export function AdminShell({
   staffRole,
   attentionCount,
   payoutsReady,
+  storefrontUrl,
   primaryDomain,
   logout,
   children,
@@ -160,7 +162,7 @@ export function AdminShell({
             ]}
           />
           <Link
-            href="/"
+            href={storefrontUrl}
             className="flex items-center gap-2.5 border-t border-line px-4 py-3 font-mono text-[10px] uppercase tracking-[0.14em] text-paper-mute transition-colors duration-instant hover:text-signal"
           >
             <Store size={13} strokeWidth={1.75} />

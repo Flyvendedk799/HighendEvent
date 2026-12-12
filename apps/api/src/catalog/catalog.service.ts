@@ -169,6 +169,16 @@ export class CatalogService {
     return product;
   }
 
+  private async storeCurrency(tenantId: string) {
+    const store = await this.prisma.store.findFirst({
+      where: { tenantId },
+      orderBy: { createdAt: "asc" },
+      select: { currency: true },
+    });
+    if (!store) throw new NotFoundException("Store not configured for this tenant");
+    return store.currency;
+  }
+
   async createProduct(data: ProductInput) {
     const tenantId = requireTenantId();
     // Plan ceilings are enforced here, where the row is actually created.
@@ -183,6 +193,7 @@ export class CatalogService {
       data: {
         ...rest,
         tenantId,
+        currency: data.currency ?? (await this.storeCurrency(tenantId)),
         ...(attributes ? { attributes: attributes as Prisma.InputJsonObject } : {}),
       },
     });
@@ -370,7 +381,7 @@ export class CatalogService {
     });
     if (existing) throw new ConflictException(`An upsell with slug ${data.slug} already exists`);
     return this.prisma.upsellProduct.create({
-      data: { ...data, tenantId },
+      data: { ...data, tenantId, currency: data.currency ?? (await this.storeCurrency(tenantId)) },
     });
   }
 

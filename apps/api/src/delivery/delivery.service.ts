@@ -27,7 +27,7 @@ export class DeliveryService {
     const origin = await this.prisma.location.findFirst({
       where: { tenantId, isPrimary: true, isActive: true },
     });
-    if (!origin?.latitude || !origin?.longitude) {
+    if (origin?.latitude == null || origin.longitude == null) {
       throw new BadRequestException("Primary location coordinates are required");
     }
 

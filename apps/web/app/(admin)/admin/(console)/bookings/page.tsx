@@ -263,12 +263,8 @@ export default async function AdminBookingsPage({
           page={page}
           pageSize={PAGE_SIZE}
           total={result.total}
-          buildHref={hrefForPage}
-          renderLink={({ href, className, children }) => (
-            <Link href={href} className={className}>
-              {children}
-            </Link>
-          )}
+          previousHref={hrefForPage(Math.max(1, page - 1))}
+          nextHref={hrefForPage(page + 1)}
         />
       </TableContainer>
     </Page>

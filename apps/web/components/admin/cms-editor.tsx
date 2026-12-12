@@ -34,7 +34,7 @@ const TYPE_LABELS: Record<Section["type"], string> = {
   list: "Bulleted list",
 };
 
-export function CmsEditor({ pages }: { pages: CmsPage[] }) {
+export function CmsEditor({ pages, origin }: { pages: CmsPage[]; origin: string }) {
   const [selectedId, setSelectedId] = useState<string | "new" | null>(pages[0]?.id ?? null);
 
   const selected = selectedId === "new" ? null : pages.find((p) => p.id === selectedId) ?? null;
@@ -89,6 +89,7 @@ export function CmsEditor({ pages }: { pages: CmsPage[] }) {
         <PageForm
           key={selected?.id ?? "new"}
           page={selected}
+          origin={origin}
           onSaved={(id) => setSelectedId(id)}
           onDeleted={() => setSelectedId(pages.find((p) => p.id !== selected?.id)?.id ?? null)}
         />
@@ -98,10 +99,12 @@ export function CmsEditor({ pages }: { pages: CmsPage[] }) {
 }
 
 function PageForm({
+  origin,
   page,
   onSaved,
   onDeleted,
 }: {
+  origin: string;
   page: CmsPage | null;
   onSaved: (id: string) => void;
   onDeleted: () => void;
@@ -169,7 +172,7 @@ function PageForm({
           action={
             page ? (
               <Link
-                href={`/pages/${page.slug}`}
+                href={`${origin}/pages/${page.slug}`}
                 className="text-[13.5px] font-medium text-signal hover:underline"
               >
                 View →

@@ -49,8 +49,10 @@ export function SignupForm({ platformDomain }: { platformDomain: string }) {
     }
 
     setSlugState((current) => ({ ...current, checking: true }));
+    let current = true;
     const timer = setTimeout(async () => {
       const result = await checkSlugAction(slug);
+      if (!current) return;
       setSlugState({
         checking: false,
         available: result.available ?? null,
@@ -58,13 +60,17 @@ export function SignupForm({ platformDomain }: { platformDomain: string }) {
       });
     }, 400);
 
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [slug]);
 
   const passwordTooShort = password.length > 0 && password.length < 8;
 
   const canSubmit =
     businessName.trim().length >= 2 &&
+    !slugState.checking &&
     slugState.available === true &&
     ownerName.trim().length > 0 &&
     email.includes("@") &&
@@ -100,6 +106,7 @@ export function SignupForm({ platformDomain }: { platformDomain: string }) {
       {error ? <Banner tone="danger">{error}</Banner> : null}
 
       <Input
+        name="businessName"
         label="Business name"
         required
         value={businessName}
@@ -110,6 +117,7 @@ export function SignupForm({ platformDomain }: { platformDomain: string }) {
 
       <div>
         <Input
+          name="slug"
           label="Your storefront address"
           required
           value={slug}
@@ -150,6 +158,7 @@ export function SignupForm({ platformDomain }: { platformDomain: string }) {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Input
+          name="ownerName"
           label="Your name"
           required
           value={ownerName}
@@ -158,6 +167,7 @@ export function SignupForm({ platformDomain }: { platformDomain: string }) {
           className="h-10"
         />
         <Input
+          name="ownerEmail"
           label="Work email"
           type="email"
           required
@@ -169,6 +179,7 @@ export function SignupForm({ platformDomain }: { platformDomain: string }) {
       </div>
 
       <Input
+        name="ownerPassword"
         label="Password"
         type="password"
         required
@@ -182,12 +193,14 @@ export function SignupForm({ platformDomain }: { platformDomain: string }) {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Select
+          name="currency"
           label="Currency"
           value={currency}
           onChange={(e) => setCurrency(e.target.value)}
           options={CURRENCIES.map((c) => ({ value: c, label: c }))}
         />
         <Input
+          name="country"
           label="Country"
           value={country}
           onChange={(e) => setCountry(e.target.value.toUpperCase().slice(0, 2))}

@@ -1,3 +1,4 @@
+import { ToastProvider } from "@rentora/ui";
 import type { Metadata } from "next";
 import { StorefrontHeader } from "@/components/storefront-header";
 import { StorefrontFooter } from "@/components/storefront-footer";
@@ -44,7 +45,7 @@ export default async function StorefrontLayout({ children }: { children: React.R
   ]);
 
   return (
-    <>
+    <ToastProvider>
       <ThemeTokens brandColors={bootstrap.store.brandColors} tokens={bootstrap.theme.tokens} />
       <div className="alarent-store flex min-h-screen flex-col">
         <StorefrontHeader
@@ -67,6 +68,6 @@ export default async function StorefrontLayout({ children }: { children: React.R
           t={t}
         />
       </div>
-    </>
+    </ToastProvider>
   );
 }

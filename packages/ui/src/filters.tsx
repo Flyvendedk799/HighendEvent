@@ -72,12 +72,11 @@ export type PaginationProps = {
   page: number;
   pageSize: number;
   total: number;
-  /** Builds the href for a page number — the caller owns the query string. */
-  buildHref: (page: number) => string;
-  renderLink: (props: { href: string; className: string; children: ReactNode }) => ReactNode;
+  previousHref: string;
+  nextHref: string;
 };
 
-export function Pagination({ page, pageSize, total, buildHref, renderLink }: PaginationProps) {
+export function Pagination({ page, pageSize, total, previousHref, nextHref }: PaginationProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   if (total === 0) return null;
 
@@ -109,7 +108,7 @@ export function Pagination({ page, pageSize, total, buildHref, renderLink }: Pag
       </p>
       <div className="flex items-center gap-3">
         {page > 1 ? (
-          renderLink({ href: buildHref(page - 1), className: linkClasses, children: "Prev" })
+          <a href={previousHref} className={linkClasses}>Prev</a>
         ) : (
           <span className={disabledClasses}>Prev</span>
         )}
@@ -117,7 +116,7 @@ export function Pagination({ page, pageSize, total, buildHref, renderLink }: Pag
           {page} / {totalPages}
         </span>
         {page < totalPages ? (
-          renderLink({ href: buildHref(page + 1), className: linkClasses, children: "Next" })
+          <a href={nextHref} className={linkClasses}>Next</a>
         ) : (
           <span className={disabledClasses}>Next</span>
         )}

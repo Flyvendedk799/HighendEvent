@@ -20,3 +20,12 @@ export function platformDomain(): string {
 export function tenantSubdomain(slug: string): string {
   return `${slug}.${platformDomain()}`;
 }
+
+/** Storefront links cross hosts when staff sign in on the platform apex. */
+export function storefrontOrigin(hostname: string): string {
+  if (hostname.endsWith(".localhost")) {
+    const port = process.env.PLATFORM_DOMAIN?.split(":")[1] || process.env.PORT || "3000";
+    return `http://${hostname}:${port}`;
+  }
+  return `https://${hostname}`;
+}

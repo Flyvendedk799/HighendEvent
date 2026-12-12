@@ -43,12 +43,13 @@ export class OnboardingService {
     "support",
     "help",
     "rentora",
+    "alarent",
   ]);
 
   async checkSlug(input: string) {
     const slug = input.trim().toLowerCase();
 
-    if (!/^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])?$/.test(slug)) {
+    if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(slug)) {
       return {
         slug,
         available: false,
@@ -73,6 +74,7 @@ export class OnboardingService {
   async onboard(input: OnboardInput) {
     const slug = input.slug.trim().toLowerCase();
 
+    const ownerEmail = input.ownerEmail.trim().toLowerCase();
     const check = await this.checkSlug(slug);
     if (!check.available) {
       throw new ConflictException(check.reason ?? "That address is not available");
@@ -96,8 +98,12 @@ export class OnboardingService {
           country: input.country ?? "US",
           taxMode: TaxMode.EXCLUSIVE,
           paymentModel: PaymentModel.FULL_UPFRONT,
-          supportEmail: input.ownerEmail,
+          supportEmail: ownerEmail,
         },
+      });
+
+      await tx.category.create({
+        data: { tenantId: tenant.id, name: "Rentals", slug: "rentals" },
       });
 
       const theme = await tx.theme.create({
@@ -105,20 +111,14 @@ export class OnboardingService {
           tenantId: tenant.id,
           storeId: store.id,
           name: "Default",
-          tokens: {
-            primary: "#0F766E",
-            secondary: "#134E4A",
-            accent: "#F59E0B",
-            background: "#F8FAFC",
-            foreground: "#0F172A",
-          },
+          tokens: {},
         },
       });
 
       const owner = await tx.staffUser.create({
         data: {
           tenantId: tenant.id,
-          email: input.ownerEmail,
+          email: ownerEmail,
           name: input.ownerName,
           role: StaffRole.OWNER,
           passwordHash: hashPassword(input.ownerPassword),
@@ -148,6 +148,7 @@ export class OnboardingService {
           {
             tenantId: tenant.id,
             type: DeliveryType.DELIVERY,
+            isActive: false,
             baseFeeMinor: 5000,
             perKmFeeMinor: 150,
             freeDeliveryKm: 5,

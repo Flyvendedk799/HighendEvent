@@ -30,9 +30,11 @@ type PlanUsage = {
 export default async function AdminSettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ connect?: string }>;
+  searchParams: Promise<{ connect?: string; tab?: string }>;
 }) {
-  const { connect } = await searchParams;
+  const { connect, tab } = await searchParams;
+  const activeTab = connect === "done" || connect === "refresh" ? "payments"
+    : tab === "payments" || tab === "domains" || tab === "plan" ? tab : "store";
 
   const [store, connectStatus, domains, bootstrap, planUsage] = await Promise.all([
     getStoreSettings(),
@@ -57,7 +59,7 @@ export default async function AdminSettingsPage({
         </Banner>
       ) : null}
 
-      <Tabs defaultValue="store">
+      <Tabs key={activeTab} defaultValue={activeTab}>
         <TabsList>
           <TabsTrigger value="store">Store</TabsTrigger>
           <TabsTrigger value="payments">Payments</TabsTrigger>
