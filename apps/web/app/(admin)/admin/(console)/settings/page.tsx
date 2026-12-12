@@ -2,6 +2,7 @@ import { Banner, Page, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger } fr
 import { StoreSettingsForm } from "@/components/admin/store-settings-form";
 import { PayoutsCard } from "@/components/admin/payouts-card";
 import { DomainsCard } from "@/components/admin/domains-card";
+import { Subscription } from "@/components/admin/subscription";
 import { PlanCard } from "@/components/admin/plan-card";
 import { getConnectStatus, getStoreSettings } from "@/lib/actions/store";
 import { getDomains } from "@/lib/actions/domains";
@@ -33,8 +34,12 @@ export default async function AdminSettingsPage({
   searchParams: Promise<{ connect?: string; tab?: string }>;
 }) {
   const { connect, tab } = await searchParams;
-  const activeTab = connect === "done" || connect === "refresh" ? "payments"
-    : tab === "payments" || tab === "domains" || tab === "plan" ? tab : "store";
+  const activeTab =
+    connect === "done" || connect === "refresh"
+      ? "payments"
+      : tab === "payments" || tab === "domains" || tab === "plan"
+        ? tab
+        : "store";
 
   const [store, connectStatus, domains, bootstrap, planUsage] = await Promise.all([
     getStoreSettings(),
@@ -85,6 +90,7 @@ export default async function AdminSettingsPage({
 
         <TabsContent value="plan">
           <PlanCard usage={planUsage} />
+          <Subscription />
         </TabsContent>
       </Tabs>
     </Page>

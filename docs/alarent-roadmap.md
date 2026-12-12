@@ -4,28 +4,20 @@ A rental company should be able to open its own shop, accept a dated booking and
 
 ## 1. Get a merchant to a first booking
 
-The signup action signs the owner in on the platform host. The API tenant interceptor can bind authenticated calls, but public catalog reads need a host or slug. Keep staff on the platform host and route storefront previews to the shop. Exercise both hosts in the same test.
+Staff work from the platform host. Owners choose an industry and locale, create or import inventory, configure pickup and delivery and sign off on their terms. New stores remain private until publication. Test bookings run against a signed preview and stay out of inventory and the journal.
 
-This PR starts with an editable Rentals category, pickup enabled, delivery off and no sample inventory. The catalog service inherits store currency when none is specified. The go-live checklist points to the next required action and checks stock, daily rate, active category, payment setup and delivery origin when applicable. It guides publication and does not hide a storefront.
-
-Release check: create two independent stores, publish a product in each, book one through checkout and verify the booking appears only in its owner's console. Repeat with Stripe test credentials and verify the connected account receives the expected amount before enabling real payments. The local browser test uses the payment stub.
-
-Next, validate country, timezone and locale choices with the owner, add address lookup with manual coordinate correction, and collect activation events. Verify payment routing for disconnected shops before promoting public links.
+Measure time to the first live product and first real rental separately. Run the two-shop integration test against a disposable PostgreSQL database and the browser test across both hosts.
 
 ## 2. Let a merchant build a distinct shop
 
-The theme editor and ThemeTokens currently expose one signal colour. Use the existing media library and CMS to add accessible presets, fonts and configurable homepage sections with draft previews. Complete certificate provisioning in the domain worker before promising custom-domain launches.
-
-Exit when two shops can independently publish different layouts, branding and rental terms, and a verified domain serves the correct shop over HTTPS.
+The builder stores draft and published designs separately, with templates, media, navigation, typography and reusable sections. Verify custom domain issuance on the configured TLS edge before offering it to merchants. Retain the platform subdomain as a fallback.
 
 ## 3. Run a rental from reservation to return
 
-Build on the availability engine, booking statuses and calendar. Test concurrent holds and buffer days first. Carry discounts through checkout, add rental agreements and packing sheets to the PDF worker, then reconcile balances, damage charges and deposit refunds. Follow with unit-level tracking and seasonal pricing where the existing schema supports them.
-
-Exit when staff can check out, extend and return an item, reconcile the payment and see precisely when it becomes available again.
+Use serial labels, dispatch, maintenance windows, signed agreements and the offline journal. Verify simultaneous requests for the last unit and a damaged return with a partial deposit refund. Hourly rates currently hold a full inventory day. Finer time slots require timestamp-based capacity checks throughout the system.
 
 ## 4. Make the platform self-service at scale
 
-Replace the billing service's subscription stub and the plan card's contact prompt with hosted subscription checkout and a billing portal. Reconcile plan changes from idempotent webhooks, enforce limits on every publication path and preserve inventory on downgrade. Add scoped API keys and webhook management after tenant isolation tests cover each resource.
+Billing is intentionally offline. Owners can request changes. Operators reconcile payments and approve plans. Hosted card checkout, provider-managed payment recovery and automatic commission transfers are deferred until the payment connection is authorized. File exports support accounting handoff. Two-way provider integrations and external developer access remain separate work.
 
-Exit when an owner can upgrade, resolve a failed payment and downgrade without operator intervention or loss of bookings.
+See [merchant operations](merchant-operations.md) for deployment settings, limitations and verification.

@@ -29,6 +29,7 @@ import type { JwtPayload } from "../auth/password";
 import { UseGuards } from "@nestjs/common";
 
 class AddItemDto {
+  @IsOptional() @IsInt() @Min(1) @Max(24) hours?: number;
   @IsOptional() @IsString() @MinLength(8) sessionId?: string;
   @IsString() productId!: string;
   @Type(() => Number) @IsInt() @Min(1) @Max(999) quantity!: number;
@@ -55,6 +56,12 @@ class OwnerDto {
   @IsOptional() @IsString() @MinLength(8) sessionId?: string;
 }
 
+class BundleDto extends OwnerDto {
+  @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) productIds!: string[];
+  @IsString() startDate!: string;
+  @IsString() endDate!: string;
+}
+
 /**
  * Cart ownership is derived here, never accepted from the client: a signed-in customer is
  * identified by their token, and a guest by an opaque session id in their own cookie.
@@ -78,6 +85,16 @@ export class CartController {
     return this.cart.summary(owner(user, sessionId), {
       deliveryFeeMinor: deliveryFeeMinor ? Number(deliveryFeeMinor) : undefined,
     });
+  }
+
+  @Post("bundle")
+  bundle(@CurrentUser() user: JwtPayload | undefined, @Body() body: BundleDto) {
+    return this.cart.bundle(
+      owner(user, body.sessionId),
+      body.productIds,
+      body.startDate,
+      body.endDate,
+    );
   }
 
   @Post("items")

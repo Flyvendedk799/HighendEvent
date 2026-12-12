@@ -1,7 +1,17 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { PlanTier } from "@prisma/client";
 import { JwtService } from "@nestjs/jwt";
-import { IsBoolean, IsEnum, IsObject, IsOptional, IsString } from "class-validator";
+import {
+  IsInt,
+  Min,
+  Max,
+  IsIn,
+  IsBoolean,
+  IsEnum,
+  IsObject,
+  IsOptional,
+  IsString,
+} from "class-validator";
 import { PlatformService } from "./platform.service";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { RolesGuard } from "../auth/roles.guard";
@@ -14,6 +24,10 @@ class SuspendDto {
   @IsOptional() @IsString() reason?: string;
 }
 
+class BillingDto {
+  @IsIn(["offline", "past_due", "cancelled", "active", "trial"]) state!: string;
+  @IsInt() @Min(0) @Max(10000) feeBps!: number;
+}
 class PlanDto {
   @IsEnum(PlanTier) plan!: PlanTier;
 }
@@ -55,12 +69,13 @@ export class PlatformController {
   }
 
   @Patch("tenants/:id/suspend")
-  suspend(
-    @CurrentUser() user: JwtPayload,
-    @Param("id") id: string,
-    @Body() body: SuspendDto,
-  ) {
+  suspend(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() body: SuspendDto) {
     return this.platform.suspendTenant(user.sub, id, body.suspended, body.reason);
+  }
+
+  @Patch("tenants/:id/billing")
+  billing(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: BillingDto) {
+    return this.platform.billing(user.sub, id, dto.state, dto.feeBps);
   }
 
   @Patch("tenants/:id/plan")
@@ -87,10 +102,7 @@ export class PlatformController {
     const payload = await this.platform.impersonationTarget(user.sub, id);
 
     return {
-      accessToken: this.jwt.sign(
-        { ...payload, impersonatedBy: user.sub },
-        { expiresIn: "30m" },
-      ),
+      accessToken: this.jwt.sign({ ...payload, impersonatedBy: user.sub }, { expiresIn: "30m" }),
       expiresInSeconds: 30 * 60,
       tenantSlug: payload.tenantSlug,
     };

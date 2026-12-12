@@ -1,14 +1,9 @@
 import { ConflictException, Injectable } from "@nestjs/common";
-import {
-  DeliveryType,
-  PaymentModel,
-  PlanTier,
-  StaffRole,
-  TaxMode,
-} from "@prisma/client";
+import { DeliveryType, PaymentModel, PlanTier, StaffRole, TaxMode } from "@prisma/client";
 import { DEFAULT_BOOKING_STATUSES } from "@rentora/domain";
 import { PrismaService } from "../prisma/prisma.service";
 import { hashPassword } from "../auth/password";
+import { NotificationsService } from "../notifications/notifications.service";
 import { planLimits } from "../billing/plan-limits";
 
 export type OnboardInput = {
@@ -25,7 +20,10 @@ export type OnboardInput = {
 
 @Injectable()
 export class OnboardingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   /** Slugs become hostnames, so the reserved list keeps a tenant off our own subdomains. */
   private static readonly RESERVED_SLUGS = new Set([
@@ -80,10 +78,12 @@ export class OnboardingService {
       throw new ConflictException(check.reason ?? "That address is not available");
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.create({
         data: {
           name: input.tenantName,
+          trialEndsAt: new Date(Date.now() + 14 * 86400000),
+          billingState: "trial",
           slug,
           plan: input.plan ?? PlanTier.STARTER,
           applicationFeeBps: planLimits(input.plan ?? PlanTier.STARTER).applicationFeeBps,
@@ -94,6 +94,7 @@ export class OnboardingService {
         data: {
           tenantId: tenant.id,
           name: input.storeName,
+          visibility: "DRAFT",
           currency: input.currency ?? "USD",
           country: input.country ?? "US",
           taxMode: TaxMode.EXCLUSIVE,
@@ -158,7 +159,19 @@ export class OnboardingService {
         ],
       });
 
-      return { tenant, store, theme, owner: { id: owner.id, email: owner.email, role: owner.role } };
+      return {
+        tenant,
+        store,
+        theme,
+        owner: { id: owner.id, email: owner.email, role: owner.role },
+      };
     });
+    void this.notifications.enqueue({
+      to: ownerEmail,
+      tenantId: result.tenant.id,
+      subject: "Welcome to alarent",
+      html: "<p>Your store is ready for setup. Open Go live to choose your industry, publish your first rental and review pickup details.</p>",
+    });
+    return result;
   }
 }

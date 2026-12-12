@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   Injectable,
   Logger,
@@ -43,6 +43,65 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  async recover(input: { tenantSlug?: string; email: string; role: "customer" | "staff" }) {
+    const tenant = await this.resolveTenant(input.tenantSlug).catch(() => null);
+    if (!tenant || !this.notifications.enabled) return { ok: true };
+    const token = randomBytes(32).toString("hex");
+    const now = Date.now();
+    const where = {
+      tenantId: tenant.id,
+      email: input.email.toLowerCase(),
+      isActive: true,
+      passwordHash: { not: null },
+      OR: [{ resetUntil: null }, { resetUntil: { lt: new Date(now + 29 * 60000) } }],
+    };
+    const data = {
+      resetHash: createHash("sha256").update(token).digest("hex"),
+      resetUntil: new Date(now + 30 * 60000),
+    };
+    const result =
+      input.role === "staff"
+        ? await this.prisma.staffUser.updateMany({ where, data })
+        : await this.prisma.customer.updateMany({ where: { ...where, isGuest: false }, data });
+    if (result.count) {
+      const host = process.env.PLATFORM_DOMAIN || "alarent.app";
+      const url =
+        (host.startsWith("localhost") ? "http://" : "https://") +
+        tenant.slug +
+        "." +
+        host +
+        "/recover?role=" +
+        input.role +
+        "&amp;token=" +
+        token;
+      void this.notifications.enqueue({
+        tenantId: tenant.id,
+        to: where.email,
+        subject: "Reset your password",
+        html: `<p><a href="${url}">Reset password</a></p><p>This link expires in 30 minutes. Ignore this email if you did not request it.</p>`,
+      });
+    }
+    return { ok: true };
+  }
+
+  async reset(input: { role: "customer" | "staff"; password: string; token: string }) {
+    const tenantId = tryGetTenantContext()?.tenantId;
+    if (!tenantId) throw new BadRequestException("Open the link on your store");
+    const where = {
+      tenantId,
+      resetHash: createHash("sha256").update(input.token).digest("hex"),
+      resetUntil: { gt: new Date() },
+      isActive: true,
+    };
+    const data = { passwordHash: hashPassword(input.password), resetHash: null, resetUntil: null };
+    const result =
+      input.role === "staff"
+        ? await this.prisma.staffUser.updateMany({ where, data })
+        : await this.prisma.customer.updateMany({ where, data });
+    if (result.count !== 1) throw new BadRequestException("Invalid or expired link");
+    return { ok: true };
+  }
 
   async login(input: { email: string; password: string; role: AuthRole; tenantSlug?: string }) {
     const email = input.email.trim().toLowerCase();
@@ -231,7 +290,10 @@ export class AuthService {
     const token = randomBytes(32).toString("hex");
     await this.prisma.customer.update({
       where: { id: customer.id },
-      data: { verifyToken: token, verifyTokenExpiresAt: new Date(Date.now() + VERIFY_TOKEN_TTL_MS) },
+      data: {
+        verifyToken: token,
+        verifyTokenExpiresAt: new Date(Date.now() + VERIFY_TOKEN_TTL_MS),
+      },
     });
     await this.sendVerifyEmail(customer, tenant, token);
     return acknowledged;

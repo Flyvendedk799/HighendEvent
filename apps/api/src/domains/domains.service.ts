@@ -78,7 +78,11 @@ export class DomainsService {
     const tenantId = requireTenantId();
     await this.billing.assertWithinLimit("domains", tenantId);
 
-    const hostname = hostnameInput.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    const hostname = hostnameInput
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, "")
+      .replace(/\/.*$/, "");
 
     if (!HOSTNAME.test(hostname)) {
       throw new BadRequestException("Enter a domain like shop.example.com");
@@ -158,7 +162,7 @@ export class DomainsService {
       ...updated,
       instructions: this.instructionsFor(domain.hostname),
       message:
-        "Verified. Point the routing record at us if you have not already; certificates are issued automatically once traffic arrives.",
+        "Verified. Point your routing record at the platform. Keep using the free address until TLS is active.",
     };
   }
 

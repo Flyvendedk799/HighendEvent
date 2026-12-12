@@ -38,7 +38,7 @@ type SmtpConfig = {
  * These are the variable names ServerHoster's "Enable email" writes into every
  * service in a project (SMTP_HOST/PORT/USER/PASSWORD, SMTP_FROM,
  * SMTP_FROM_NAME). Reading them here is what makes that switch actually do
- * something for Rentora — before this, the env was injected and nothing on the
+ * something for alarent — before this, the env was injected and nothing on the
  * send path looked at it, so signup and booking mail went nowhere while the
  * platform reported success.
  *
@@ -67,7 +67,7 @@ function smtpConfig(): SmtpConfig | null {
  * EMAIL_FROM stays first so an existing deployment that set it keeps its
  * behaviour; SMTP_FROM/SMTP_FROM_NAME are what the platform's email tab writes.
  */
-export function defaultFrom(storeName = "Rentora"): string {
+export function defaultFrom(storeName = "alarent"): string {
   const explicit = process.env.EMAIL_FROM?.trim();
   if (explicit) return explicit;
 

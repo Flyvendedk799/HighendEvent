@@ -57,14 +57,28 @@ export async function saveLocationAction(
   if (!payload.address) fieldErrors.address = "Required";
   if (!payload.city) fieldErrors.city = "Required";
 
-  // Delivery pricing measures from these coordinates, so a primary location without them
-  // silently breaks every delivery quote.
-  if (payload.isPrimary && (payload.latitude === undefined || payload.longitude === undefined)) {
-    return {
-      error:
-        "Your main location needs latitude and longitude — delivery distances are measured from it.",
-      fieldErrors,
-    };
+  if (payload.latitude === undefined && payload.longitude === undefined) {
+    try {
+      const coords = await serverPost<{ latitude: number; longitude: number }>("/delivery/locate", {
+        address: payload.address,
+        zipCode: payload.zipCode,
+        city: payload.city,
+        country: payload.country,
+      });
+      payload.latitude = coords.latitude;
+      payload.longitude = coords.longitude;
+    } catch {
+      // Pickup-only locations are usable without a geocoder. Delivery readiness checks coordinates.
+    }
+  } else if (
+    payload.latitude == null ||
+    payload.longitude == null ||
+    !Number.isFinite(payload.latitude) ||
+    !Number.isFinite(payload.longitude) ||
+    Math.abs(payload.latitude) > 90 ||
+    Math.abs(payload.longitude) > 180
+  ) {
+    return { error: "Enter valid coordinates together, or leave both blank for automatic lookup." };
   }
 
   if (Object.keys(fieldErrors).length) {
@@ -115,9 +129,7 @@ export type DeliverySetting = {
 };
 
 export async function getDeliverySettings(): Promise<DeliverySetting[]> {
-  return serverGet<DeliverySetting[]>("/delivery-settings", { cache: "no-store" }).catch(
-    () => [],
-  );
+  return serverGet<DeliverySetting[]>("/delivery-settings", { cache: "no-store" }).catch(() => []);
 }
 
 export async function saveDeliverySettingsAction(
@@ -174,9 +186,7 @@ export type NewsletterSubscription = {
 };
 
 export async function getNewsletterSubscribers(): Promise<NewsletterSubscription[]> {
-  return serverGet<NewsletterSubscription[]>("/newsletter", { cache: "no-store" }).catch(
-    () => [],
-  );
+  return serverGet<NewsletterSubscription[]>("/newsletter", { cache: "no-store" }).catch(() => []);
 }
 
 export async function unsubscribeAction(email: string): Promise<ActionState> {

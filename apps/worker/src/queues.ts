@@ -37,7 +37,7 @@ export type EmailJobData = {
 export type PdfJobData = {
   bookingId: string;
   tenantId: string;
-  kind: "invoice" | "receipt";
+  kind: "invoice" | "receipt" | "agreement" | "packing";
 };
 
 export type StripeSyncJobData = {

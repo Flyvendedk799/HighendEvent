@@ -121,7 +121,7 @@ export class AvailabilityService {
       this.prisma.bookingItem.findMany({
         where: {
           productId: { in: productIds },
-          booking: { tenantId, isDeleted: false },
+          booking: { tenantId, isDeleted: false, isTest: false },
         },
         include: {
           booking: {
@@ -152,6 +152,7 @@ export class AvailabilityService {
     }));
 
     const blackouts = blackoutRows.map((b) => ({
+      unitId: b.unitId,
       productId: b.productId,
       startDate: b.startDate,
       endDate: b.endDate,
@@ -190,9 +191,7 @@ export class AvailabilityService {
   private assertWindow(startDate: string, endDate: string) {
     assertValidRange(startDate, endDate);
     const days =
-      Math.round(
-        (new Date(endDate).getTime() - new Date(startDate).getTime()) / 86_400_000,
-      ) + 1;
+      Math.round((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86_400_000) + 1;
     if (days > MAX_CALENDAR_DAYS) {
       throw new BadRequestException(`Request at most ${MAX_CALENDAR_DAYS} days at a time`);
     }
@@ -206,7 +205,7 @@ export class AvailabilityService {
 
     const [bookingItems, blackouts] = await Promise.all([
       this.prisma.bookingItem.findMany({
-        where: { productId, booking: { tenantId, isDeleted: false } },
+        where: { productId, booking: { tenantId, isDeleted: false, isTest: false } },
         include: { booking: true },
       }),
       this.prisma.blackoutDate.findMany({ where: { productId } }),
@@ -231,6 +230,7 @@ export class AvailabilityService {
         isDeleted: item.booking.isDeleted,
       })),
       blackouts: blackouts.map((b) => ({
+        unitId: b.unitId,
         productId,
         startDate: b.startDate,
         endDate: b.endDate,

@@ -3,7 +3,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { requireTenantId } from "../common/tenant.util";
 import { NotificationsService } from "../notifications/notifications.service";
 
-/** The lifecycle events Rentora sends mail for, and what each one can reference. */
+/** The lifecycle events alarent sends mail for, and what each one can reference. */
 export const TEMPLATE_CATALOG = [
   {
     key: "booking_confirmation",
@@ -80,7 +80,7 @@ export class EmailTemplatesService {
     });
 
     // Every catalog entry appears, whether or not the tenant has customised it, so nothing
-    // Rentora sends is invisible to the tenant.
+    // alarent sends is invisible to the tenant.
     return {
       templates: rows,
       catalog: TEMPLATE_CATALOG.map((entry) => ({
@@ -151,7 +151,10 @@ export class EmailTemplatesService {
   /** Renders a template with sample data, for the admin preview pane. */
   preview(input: { subject: string; bodyHtml: string }) {
     const fill = (text: string) =>
-      text.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (_m, key: string) => SAMPLE_VARS[key] ?? `{{${key}}}`);
+      text.replace(
+        /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g,
+        (_m, key: string) => SAMPLE_VARS[key] ?? `{{${key}}}`,
+      );
 
     const unknown = [...input.bodyHtml.matchAll(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g)]
       .map((match) => match[1]!)

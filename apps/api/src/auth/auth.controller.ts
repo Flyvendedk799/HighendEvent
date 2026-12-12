@@ -69,9 +69,28 @@ class ResendVerifyDto {
   tenantSlug?: string;
 }
 
+class RecoveryDto {
+  @IsIn(["customer", "staff"]) role!: "customer" | "staff";
+  @IsEmail() email!: string;
+  @IsOptional() @IsString() tenantSlug?: string;
+}
+class ResetDto {
+  @IsIn(["customer", "staff"]) role!: "customer" | "staff";
+  @IsString() @MinLength(32) token!: string;
+  @IsString() @MinLength(8) @MaxLength(200) password!: string;
+}
 @Controller("auth")
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  @Post("recover")
+  recover(@Body() body: RecoveryDto) {
+    return this.auth.recover(body);
+  }
+  @Post("reset")
+  reset(@Body() body: ResetDto) {
+    return this.auth.reset(body);
+  }
 
   @Post("login")
   login(@Body() body: LoginDto) {

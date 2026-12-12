@@ -2,16 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { useFormStatus } from "react-dom";
-import {
-  Banner,
-  Button,
-  Card,
-  CardHeader,
-  Input,
-  Money,
-  Select,
-  Textarea,
-} from "@rentora/ui";
+import { Banner, Button, Card, CardHeader, Input, Money, Select, Textarea } from "@rentora/ui";
 import { startCheckoutAction, quoteDeliveryAction } from "@/lib/actions/checkout";
 import { quoteCouponAction, type CouponQuote } from "@/lib/actions/coupons";
 import type { CartSummary, DeliveryQuote } from "@/lib/types";
@@ -23,12 +14,14 @@ export type SessionShapeLite = {
 } | null;
 
 export function CheckoutForm({
+  agreement,
   summary,
   deliveryEnabled,
   locale,
   t,
   prefill,
 }: {
+  agreement?: string;
   summary: CartSummary;
   deliveryEnabled: boolean;
   locale: string;
@@ -70,14 +63,23 @@ export function CheckoutForm({
         subtotalMinor: summary.pricing?.subtotalMinor ?? 0,
         currency: summary.currency,
       });
-      setCoupon(result.quote ?? { valid: false, discountMinor: 0, reason: result.error ?? "Could not check that code." });
+      setCoupon(
+        result.quote ?? {
+          valid: false,
+          discountMinor: 0,
+          reason: result.error ?? "Could not check that code.",
+        },
+      );
     });
   }
 
   const deliveryFeeMinor = deliveryType === "DELIVERY" ? (quote?.feeMinor ?? 0) : 0;
   const discountMinor = coupon?.valid ? coupon.discountMinor : 0;
   const total =
-    (summary.pricing?.totalMinor ?? 0) + summary.upsellTotalMinor + deliveryFeeMinor - discountMinor;
+    (summary.pricing?.totalMinor ?? 0) +
+    summary.upsellTotalMinor +
+    deliveryFeeMinor -
+    discountMinor;
 
   return (
     <form action={formAction} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -131,7 +133,9 @@ export function CheckoutForm({
             }}
             options={[
               { value: "PICKUP", label: t.checkout.iWillCollect },
-              ...(deliveryEnabled ? [{ value: "DELIVERY", label: t.checkout.deliverToMyAddress }] : []),
+              ...(deliveryEnabled
+                ? [{ value: "DELIVERY", label: t.checkout.deliverToMyAddress }]
+                : []),
             ]}
           />
 
@@ -139,7 +143,11 @@ export function CheckoutForm({
             <div className="sm:col-span-2">
               <Input
                 name="address"
-                label={deliveryType === "DELIVERY" ? t.checkout.deliveryAddress : t.checkout.billingAddress}
+                label={
+                  deliveryType === "DELIVERY"
+                    ? t.checkout.deliveryAddress
+                    : t.checkout.billingAddress
+                }
                 required
                 autoComplete="street-address"
                 value={address}
@@ -236,7 +244,11 @@ export function CheckoutForm({
           {coupon?.valid ? (
             <Banner tone="success" className="mt-3">
               {coupon.description} applied —{" "}
-              <Money amountMinor={coupon.discountMinor} currency={summary.currency} locale={locale} />{" "}
+              <Money
+                amountMinor={coupon.discountMinor}
+                currency={summary.currency}
+                locale={locale}
+              />{" "}
               off.
             </Banner>
           ) : coupon ? (
@@ -247,12 +259,20 @@ export function CheckoutForm({
         </Card>
 
         <Card>
+          {agreement && (
+            <div className="mb-6 space-y-3">
+              <h2>Rental agreement</h2>
+              <p className="max-h-48 overflow-auto whitespace-pre-wrap text-sm">{agreement}</p>
+              <input type="hidden" name="signedTerms" value={agreement} />
+              <Input
+                required
+                name="signedName"
+                label="Type your full name to sign and accept the rental agreement"
+              />
+            </div>
+          )}
           <CardHeader title={t.checkout.notesTitle} />
-          <Textarea
-            name="notes"
-            rows={3}
-            placeholder={t.checkout.notesPlaceholder}
-          />
+          <Textarea name="notes" rows={3} placeholder={t.checkout.notesPlaceholder} />
         </Card>
       </div>
 
@@ -264,9 +284,7 @@ export function CheckoutForm({
               <li key={item.id} className="flex justify-between gap-3">
                 <span className="min-w-0">
                   <span className="block truncate">{item.product.name}</span>
-                  <span className="font-mono text-[11px] text-paper-faint">
-                    × {item.quantity}
-                  </span>
+                  <span className="font-mono text-[11px] text-paper-faint">× {item.quantity}</span>
                 </span>
               </li>
             ))}

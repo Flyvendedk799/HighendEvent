@@ -57,7 +57,7 @@ export class DeliveryService {
     };
   }
 
-  private async resolveCoords(input: {
+  async resolveCoords(input: {
     address: string;
     zipCode?: string;
     city?: string;
@@ -75,16 +75,9 @@ export class DeliveryService {
 
     const token = process.env.MAPBOX_ACCESS_TOKEN;
     if (!token) {
-      // Deterministic stub coords derived from address hash so quotes are stable in local/dev.
-      const seed = [...(input.address + (input.zipCode ?? ""))].reduce(
-        (a, c) => a + c.charCodeAt(0),
-        0,
+      throw new BadRequestException(
+        "Address lookup is unavailable. Enter coordinates or configure Mapbox.",
       );
-      return {
-        latitude: 40.7 + (seed % 100) / 1000,
-        longitude: -74.0 - (seed % 80) / 1000,
-        source: "stub" as const,
-      };
     }
 
     const query = encodeURIComponent(

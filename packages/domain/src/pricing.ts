@@ -3,6 +3,11 @@ import { eachDate, money, rentalDays, type DateInput, type Money } from "./types
 export type ProductPricingInput = {
   id: string;
   name: string;
+  hourlyPriceMinor?: number | null;
+  weeklyPriceMinor?: number | null;
+  seasonStart?: string | null;
+  seasonEnd?: string | null;
+  seasonPriceMinor?: number | null;
   dailyPriceMinor: number;
   weekendPriceMinor?: number | null;
   weekendPackageMinor?: number | null;
@@ -34,6 +39,7 @@ export type PricingBreakdown = {
 };
 
 export type BookingItemPricingInput = {
+  hours?: number | null;
   product: ProductPricingInput;
   quantity: number;
   startDate: DateInput;
@@ -74,8 +80,7 @@ export function getEffectiveDailyPriceMinor(
     if (weekendDays > 0 && weekdayDays === 0) return product.weekendPriceMinor;
     if (weekendDays > 0 && weekdayDays > 0) {
       return Math.round(
-        (weekendDays * product.weekendPriceMinor + weekdayDays * product.dailyPriceMinor) /
-          days,
+        (weekendDays * product.weekendPriceMinor + weekdayDays * product.dailyPriceMinor) / days,
       );
     }
   }
@@ -86,8 +91,59 @@ export function getEffectiveDailyPriceMinor(
 export function calculateItemPricing(item: BookingItemPricingInput) {
   if (!item.product.isActive) throw new Error(`Product ${item.product.id} is inactive`);
   const days = rentalDays(item.startDate, item.endDate);
-  const daily = getEffectiveDailyPriceMinor(item.product, item.startDate, item.endDate);
-  const totalPriceMinor = daily * days * item.quantity;
+  const product = item.product;
+  let unitTotal = 0;
+  if (item.hours != null) {
+    if (
+      days !== 1 ||
+      !product.hourlyPriceMinor ||
+      !Number.isInteger(item.hours) ||
+      item.hours < 1 ||
+      item.hours > 24
+    ) {
+      throw new Error("Hourly rentals require a single date and an hourly rate");
+    }
+    unitTotal = product.hourlyPriceMinor * item.hours;
+  } else {
+    const dates = eachDate(item.startDate, item.endDate);
+    const seasonal = dates.map((date) => {
+      const key = date.toISOString().slice(0, 10);
+      return product.seasonStart &&
+        product.seasonEnd &&
+        key >= product.seasonStart &&
+        key <= product.seasonEnd
+        ? product.seasonPriceMinor
+        : null;
+    });
+    // Seasonal rates take precedence. Full non-seasonal weeks use the package rate.
+    for (let i = 0; i < days; i++) {
+      if (seasonal[i] != null) unitTotal += seasonal[i]!;
+      else if (
+        product.weeklyPriceMinor &&
+        i + 7 <= days &&
+        seasonal.slice(i, i + 7).every((n) => n == null)
+      ) {
+        unitTotal += product.weeklyPriceMinor;
+        i += 6;
+      } else if (
+        days === 3 &&
+        i === 0 &&
+        product.weekendPackageMinor &&
+        dates[0]!.getUTCDay() === 5 &&
+        seasonal.every((n) => n == null)
+      ) {
+        unitTotal = product.weekendPackageMinor;
+        break;
+      } else {
+        const weekend = [0, 6].includes(dates[i]!.getUTCDay());
+        unitTotal += weekend
+          ? (product.weekendPriceMinor ?? product.dailyPriceMinor)
+          : product.dailyPriceMinor;
+      }
+    }
+  }
+  const daily = Math.round(unitTotal / days);
+  const totalPriceMinor = unitTotal * item.quantity;
   const depositMinor = (item.product.depositMinor ?? 0) * item.quantity;
   return {
     lineItems: [
@@ -96,7 +152,7 @@ export function calculateItemPricing(item: BookingItemPricingInput) {
         quantity: item.quantity,
         unitPriceMinor: daily,
         totalPriceMinor,
-        description: `${days} day(s) @ ${daily}/day`,
+        description: item.hours ? `${item.hours} hours` : `${days} day(s)`,
       } satisfies PricingLineItem,
     ],
     subtotalMinor: totalPriceMinor,

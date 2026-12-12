@@ -1,6 +1,8 @@
+import { stripeKey as activeStripeKey } from "../billing/provider";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { DeliveryType } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { tryGetTenantContext } from "../tenant/tenant.context";
 import { requireTenantId } from "../common/tenant.util";
 
 export type StorefrontBootstrap = Awaited<ReturnType<StorefrontService["bootstrap"]>>;
@@ -21,7 +23,7 @@ export class StorefrontService {
       where: { id: tenantId },
       include: {
         stores: { take: 1, orderBy: { createdAt: "asc" }, include: { theme: true } },
-        domains: { where: { verified: true } },
+        domains: { where: { verified: true, sslStatus: "active" } },
       },
     });
 
@@ -53,13 +55,17 @@ export class StorefrontService {
         slug: tenant.slug,
         plan: tenant.plan,
         featureFlags: (tenant.featureFlags ?? {}) as Record<string, boolean>,
-        connectOnboarded: tenant.connectOnboarded,
+        connectOnboarded: Boolean(activeStripeKey() && tenant.connectOnboarded),
         primaryDomain: tenant.domains[0]?.hostname ?? null,
       },
       store: {
         id: store.id,
         name: store.name,
         tagline: store.tagline,
+        visibility: store.visibility,
+        preview: Boolean(tryGetTenantContext()?.preview),
+        agreement: store.agreement,
+        design: tryGetTenantContext()?.preview ? (store.designDraft ?? store.design) : store.design,
         localeDefault: store.localeDefault,
         locales: store.locales,
         currency: store.currency,

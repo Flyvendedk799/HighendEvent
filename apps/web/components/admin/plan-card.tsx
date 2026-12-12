@@ -24,9 +24,7 @@ export function PlanCard({ usage }: { usage: PlanUsage | null }) {
     return (
       <Card>
         <CardHeader title="Plan" />
-        <p className="text-[13.5px] text-paper-mute">
-          Plan details could not be loaded.
-        </p>
+        <p className="text-[13.5px] text-paper-mute">Plan details could not be loaded.</p>
       </Card>
     );
   }
@@ -46,7 +44,7 @@ export function PlanCard({ usage }: { usage: PlanUsage | null }) {
           {usage.atProductLimit
             ? "You have used every published product slot on this plan."
             : "You have used every staff seat on this plan."}{" "}
-          Contact us to move up a plan.
+          Request a different plan below.
         </Banner>
       ) : null}
 
@@ -60,7 +58,7 @@ export function PlanCard({ usage }: { usage: PlanUsage | null }) {
           },
           { label: "API access", value: limits.apiAccess ? "Included" : "Not on this plan" },
           {
-            label: "Platform fee",
+            label: "Configured platform fee",
             value: `${(limits.applicationFeeBps / 100).toFixed(2)}% per booking`,
           },
         ]}

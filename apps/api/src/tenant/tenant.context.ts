@@ -5,6 +5,7 @@ export type TenantContextValue = {
   tenantId?: string;
   tenantSlug?: string;
   storeId?: string;
+  preview?: boolean;
   /** How the tenant was resolved — useful for debugging and audit logs. */
   source?: "header" | "subdomain" | "custom-domain" | "token";
 };

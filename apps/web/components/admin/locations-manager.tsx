@@ -15,11 +15,7 @@ import {
   ModalClose,
   useToast,
 } from "@rentora/ui";
-import {
-  deleteLocationAction,
-  saveLocationAction,
-  type Location,
-} from "@/lib/actions/operations";
+import { deleteLocationAction, saveLocationAction, type Location } from "@/lib/actions/operations";
 
 export function LocationsManager({ locations }: { locations: Location[] }) {
   const [editing, setEditing] = useState<Location | null>(null);
@@ -60,7 +56,7 @@ export function LocationsManager({ locations }: { locations: Location[] }) {
                 </div>
 
                 <p className="mt-3 font-mono text-[11px] text-paper-faint">
-                  {location.latitude && location.longitude
+                  {location.latitude != null && location.longitude != null
                     ? `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`
                     : "No coordinates — delivery cannot be quoted from here"}
                 </p>
@@ -193,7 +189,7 @@ function LocationDialog({
             label="Latitude"
             inputMode="decimal"
             defaultValue={location?.latitude ?? ""}
-            hint="From Google Maps: right-click the spot."
+            hint="Leave both blank for automatic lookup when Mapbox is configured."
           />
           <Input
             name="longitude"
@@ -209,11 +205,7 @@ function LocationDialog({
           label="This is our main location"
           description="Delivery distance is measured from here."
         />
-        <Checkbox
-          name="isActive"
-          defaultChecked={location?.isActive ?? true}
-          label="Active"
-        />
+        <Checkbox name="isActive" defaultChecked={location?.isActive ?? true} label="Active" />
 
         <div className="flex justify-end gap-2 pt-2">
           <ModalClose asChild>

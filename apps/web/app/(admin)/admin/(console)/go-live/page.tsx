@@ -2,7 +2,8 @@ import { storefrontOrigin } from "@/lib/platform";
 import Link from "next/link";
 import { Badge, Banner, Button, Card, CardHeader, Page, PageHeader } from "@rentora/ui";
 import { Check } from "lucide-react";
-import { getGoLiveChecklist } from "@/lib/actions/store";
+import { Launch } from "@/components/admin/launch";
+import { getGoLiveChecklist, getStoreSettings } from "@/lib/actions/store";
 
 export const metadata = { title: "Go live" };
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export default async function GoLivePage({
   searchParams: Promise<{ welcome?: string }>;
 }) {
   const { welcome } = await searchParams;
-  const checklist = await getGoLiveChecklist();
+  const [checklist, store] = await Promise.all([getGoLiveChecklist(), getStoreSettings()]);
   const required = checklist.items.filter((item) => item.required);
   const completed = required.filter((item) => item.done).length;
   const percent = Math.round((completed / required.length) * 100);
@@ -31,7 +32,15 @@ export default async function GoLivePage({
         }
       />
 
-      {checklist.readyToLaunch ? (
+      <Launch
+        visibility={checklist.visibility}
+        ready={checklist.readyToLaunch}
+        industry={store.industry}
+        agreement={store.agreement ?? ""}
+        timezone={store.timezone}
+        localeDefault={store.localeDefault}
+      />
+      {checklist.readyToLaunch && checklist.visibility === "LIVE" ? (
         <Banner
           tone="success"
           title="You are ready to take bookings"
@@ -44,11 +53,18 @@ export default async function GoLivePage({
             </Button>
           }
         >
-          Share <span className="font-mono text-signal">{checklist.storefrontUrl}</span> and start selling.
+          Share <span className="font-mono text-signal">{checklist.storefrontUrl}</span> and start
+          selling.
         </Banner>
       ) : (
         <Banner tone="warning" title="Next step" className="mb-6">
-          {next && <Link className="underline" href={next.href}>{next.label} →</Link>}
+          {next ? (
+            <Link className="underline" href={next.href}>
+              {next.label} →
+            </Link>
+          ) : (
+            "Ready to publish. Open step 4 above to make your store public."
+          )}
         </Banner>
       )}
 
@@ -102,7 +118,9 @@ export default async function GoLivePage({
 
               {!item.done ? (
                 <Button size="sm" variant="secondary" asChild>
-                  <Link href={item.href} aria-label={`Set up: ${item.label}`}>Set up</Link>
+                  <Link href={item.href} aria-label={`Set up: ${item.label}`}>
+                    Set up
+                  </Link>
                 </Button>
               ) : null}
             </li>
@@ -115,9 +133,7 @@ export default async function GoLivePage({
           title="Your storefront address"
           description="This is where your customers go."
         />
-        <a href={origin} target="_blank" rel="noreferrer" className="break-all text-signal hover:underline">
-          Preview {checklist.storefrontUrl} ↗
-        </a>
+        <p className="break-all text-signal">{checklist.storefrontUrl}</p>
         <p className="mt-3 text-[12.5px] leading-relaxed text-paper-faint">
           Want your own domain instead?{" "}
           <Link href="/admin/settings?tab=domains" className="text-signal hover:underline">

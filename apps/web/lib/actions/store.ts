@@ -23,6 +23,8 @@ function revalidateStorefront() {
 }
 
 export type StoreSettings = {
+  agreement: string | null;
+  industry: keyof typeof import("../design").industries;
   id: string;
   name: string;
   tagline: string | null;
@@ -47,6 +49,7 @@ export type StoreSettings = {
 };
 
 export type GoLiveChecklist = {
+  visibility: string;
   items: Array<{
     key: string;
     label: string;
@@ -89,9 +92,7 @@ export async function updateStoreSettingsAction(
     // The form takes whole percentages; the API stores basis points.
     taxPercentBps: Math.round(Number(str(formData, "taxPercent") || 0) * 100),
     paymentModel:
-      str(formData, "paymentModel") === "DEPOSIT_REMAINDER"
-        ? "DEPOSIT_REMAINDER"
-        : "FULL_UPFRONT",
+      str(formData, "paymentModel") === "DEPOSIT_REMAINDER" ? "DEPOSIT_REMAINDER" : "FULL_UPFRONT",
     depositPercentBps: Math.round(Number(str(formData, "depositPercent") || 0) * 100),
     seoTitle: optionalStr(formData, "seoTitle") ?? "",
     seoDescription: optionalStr(formData, "seoDescription") ?? "",

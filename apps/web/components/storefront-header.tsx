@@ -34,7 +34,11 @@ export function StorefrontHeader({
             // The tenant logo is an arbitrary remote URL, so it stays a plain img rather than
             // forcing every tenant domain into next.config image hosts.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={logoUrl} alt={storeName} className="h-6 w-auto max-w-[150px] object-contain" />
+            <img
+              src={logoUrl}
+              alt={storeName}
+              className="h-6 w-auto max-w-[150px] object-contain"
+            />
           ) : (
             <span className="truncate font-semibold tracking-[0.22em]">{storeName}</span>
           )}
@@ -53,7 +57,7 @@ export function StorefrontHeader({
               {category.name}
             </Link>
           ))}
-          {pages.slice(0, 2).map((page) => (
+          {pages.slice(0, 6).map((page) => (
             <Link
               key={page.slug}
               href={`/pages/${page.slug}`}
@@ -81,6 +85,11 @@ export function StorefrontHeader({
         <Link href="/catalog" className="whitespace-nowrap">
           {t.nav.catalog}
         </Link>
+        {pages.map((page) => (
+          <Link className="whitespace-nowrap" key={page.slug} href={"/pages/" + page.slug}>
+            {page.title}
+          </Link>
+        ))}
         {categories.map((category) => (
           <Link
             key={category.id}

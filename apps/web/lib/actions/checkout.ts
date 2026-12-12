@@ -66,6 +66,9 @@ export async function startCheckoutAction(
     // Recorded on the booking so the confirmation comes back in the same language.
     locale: await getLocale(),
     deliveryType,
+    signedName: optionalStr(formData, "signedName"),
+    signedTerms: optionalStr(formData, "signedTerms"),
+    couponCode: optionalStr(formData, "couponCode"),
     notes: optionalStr(formData, "notes"),
   };
 

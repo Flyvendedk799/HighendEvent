@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { calculateBookingPricing } from "@rentora/domain";
 import { PrismaService } from "../prisma/prisma.service";
 import { requireTenantId } from "../common/tenant.util";
@@ -9,6 +9,7 @@ export class PricingService {
 
   async quote(input: {
     items: Array<{
+      hours?: number;
       productId: string;
       quantity: number;
       startDate: string;
@@ -27,17 +28,26 @@ export class PricingService {
         where: { id: item.productId, tenantId },
       });
       if (!product) throw new NotFoundException(`Product ${item.productId} not found`);
+      if (item.hours && (!product.hourlyPriceMinor || item.startDate !== item.endDate))
+        throw new BadRequestException("Hourly pricing requires one date");
       items.push({
         product: {
           id: product.id,
           name: product.name,
           dailyPriceMinor: product.dailyPriceMinor,
+          hourlyPriceMinor: product.hourlyPriceMinor,
+          weeklyPriceMinor: product.weeklyPriceMinor,
+          seasonStart: product.seasonStart,
+          seasonEnd: product.seasonEnd,
+          seasonPriceMinor: product.seasonPriceMinor,
+
           weekendPriceMinor: product.weekendPriceMinor,
           weekendPackageMinor: product.weekendPackageMinor,
           depositMinor: product.depositMinor,
           currency: product.currency,
           isActive: product.isActive,
         },
+        hours: item.hours,
         quantity: item.quantity,
         startDate: item.startDate,
         endDate: item.endDate,

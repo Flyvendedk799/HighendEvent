@@ -15,7 +15,12 @@ export default async function AdminCmsPage() {
         title="Pages"
         description="About, FAQ, terms — anything customers ask before they book."
       />
-      <CmsEditor origin={store.origin} pages={pages} />
+      <CmsEditor
+        origin={
+          store.bootstrap?.store.visibility === "LIVE" ? store.origin : "/admin/preview?path="
+        }
+        pages={pages}
+      />
     </Page>
   );
 }

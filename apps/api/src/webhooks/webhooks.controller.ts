@@ -1,9 +1,11 @@
+import { stripeKey as activeStripeKey } from "../billing/provider";
 import {
   Body,
   Controller,
   Delete,
   Get,
   Headers,
+  NotFoundException,
   Param,
   Post,
   Req,
@@ -62,6 +64,12 @@ export class WebhooksController {
     @Req() req: { rawBody?: Buffer; body?: unknown },
     @Headers("stripe-signature") signature?: string,
   ) {
+    if (
+      !activeStripeKey() ||
+      !process.env.STRIPE_WEBHOOK_SECRET ||
+      process.env.STRIPE_WEBHOOK_SECRET.startsWith("whsec_xxx")
+    )
+      throw new NotFoundException();
     const raw =
       req.rawBody ??
       Buffer.from(typeof req.body === "string" ? req.body : JSON.stringify(req.body ?? {}));

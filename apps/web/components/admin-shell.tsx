@@ -58,6 +58,8 @@ const NAV: NavGroup[] = [
   {
     label: "Fleet",
     items: [
+      { href: "/admin/dispatch", label: "Dispatch", icon: <Boxes {...iconProps} /> },
+      { href: "/admin/assets", label: "Asset register", icon: <Boxes {...iconProps} /> },
       { href: "/admin/products", label: "Products", icon: <Package {...iconProps} /> },
       { href: "/admin/categories", label: "Categories", icon: <Tags {...iconProps} /> },
       { href: "/admin/upsells", label: "Add-ons", icon: <Boxes {...iconProps} /> },
@@ -68,6 +70,7 @@ const NAV: NavGroup[] = [
   {
     label: "Storefront",
     items: [
+      { href: "/admin/builder", label: "Store builder", icon: <Palette {...iconProps} /> },
       { href: "/admin/theme", label: "Theme", icon: <Palette {...iconProps} /> },
       { href: "/admin/cms", label: "Pages", icon: <FileText {...iconProps} /> },
       { href: "/admin/emails", label: "Emails", icon: <Mail {...iconProps} /> },
@@ -77,6 +80,7 @@ const NAV: NavGroup[] = [
   {
     label: "Account",
     items: [
+      { href: "/admin/accounts", label: "Accounts & activity", icon: <FileText {...iconProps} /> },
       { href: "/admin/analytics", label: "Analytics", icon: <BarChart3 {...iconProps} /> },
       { href: "/admin/staff", label: "Staff", icon: <UserRound {...iconProps} /> },
       { href: "/admin/settings", label: "Settings", icon: <Settings {...iconProps} /> },
@@ -143,7 +147,12 @@ export function AdminShell({
       groups={groups}
       renderLink={renderLink}
       brand={
-        <ShellBrand name={storeName} context="alarent console" href="/admin" renderLink={renderLink} />
+        <ShellBrand
+          name={storeName}
+          context="alarent console"
+          href="/admin"
+          renderLink={renderLink}
+        />
       }
       footer={
         <>
@@ -162,6 +171,7 @@ export function AdminShell({
             ]}
           />
           <Link
+            prefetch={false}
             href={storefrontUrl}
             className="flex items-center gap-2.5 border-t border-line px-4 py-3 font-mono text-[10px] uppercase tracking-[0.14em] text-paper-mute transition-colors duration-instant hover:text-signal"
           >
@@ -209,6 +219,9 @@ export function AdminShell({
 }
 
 function initialsOf(value: string): string {
-  const parts = value.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
+  const parts = value
+    .replace(/@.*/, "")
+    .split(/[\s._-]+/)
+    .filter(Boolean);
   return (parts[0]?.[0] ?? "?").concat(parts[1]?.[0] ?? "").toUpperCase();
 }

@@ -35,6 +35,11 @@ function productPayload(formData: FormData) {
     slug: slugify(optionalStr(formData, "slug") ?? name),
     categoryId: str(formData, "categoryId"),
     description: optionalStr(formData, "description"),
+    hourlyPriceMinor: optionalMoneyMinor(formData, "hourlyPrice") ?? null,
+    weeklyPriceMinor: optionalMoneyMinor(formData, "weeklyPrice") ?? null,
+    seasonPriceMinor: optionalMoneyMinor(formData, "seasonPrice") ?? null,
+    seasonStart: optionalStr(formData, "seasonStart") ?? null,
+    seasonEnd: optionalStr(formData, "seasonEnd") ?? null,
     dailyPriceMinor: moneyMinor(formData, "dailyPrice"),
     weekendPriceMinor: optionalMoneyMinor(formData, "weekendPrice"),
     weekendPackageMinor: optionalMoneyMinor(formData, "weekendPackage"),
@@ -51,16 +56,22 @@ function productPayload(formData: FormData) {
 function validateProduct(payload: ReturnType<typeof productPayload>): Record<string, string> {
   const fieldErrors: Record<string, string> = {};
 
+  if (
+    (payload.seasonPriceMinor || payload.seasonStart || payload.seasonEnd) &&
+    (!payload.seasonPriceMinor ||
+      !payload.seasonStart ||
+      !payload.seasonEnd ||
+      payload.seasonEnd < payload.seasonStart)
+  ) {
+    fieldErrors.seasonPrice = "Enter a rate and both dates in order.";
+  }
   if (!payload.name) fieldErrors.name = "Give the product a name.";
   if (!payload.slug) fieldErrors.slug = "The URL slug cannot be empty.";
   if (!payload.categoryId) fieldErrors.categoryId = "Choose a category.";
   if (payload.dailyPriceMinor <= 0) fieldErrors.dailyPrice = "Set a daily price above zero.";
   if (payload.stockQty < 1) fieldErrors.stockQty = "Stock must be at least 1.";
   if (payload.minRentalDays < 1) fieldErrors.minRentalDays = "Minimum rental is at least 1 day.";
-  if (
-    payload.maxRentalDays !== undefined &&
-    payload.maxRentalDays < payload.minRentalDays
-  ) {
+  if (payload.maxRentalDays !== undefined && payload.maxRentalDays < payload.minRentalDays) {
     fieldErrors.maxRentalDays = "Maximum must be at least the minimum.";
   }
 
@@ -397,10 +408,7 @@ export async function deleteUpsellAction(upsellId: string): Promise<ActionState>
   return { ok: true };
 }
 
-export async function linkUpsellAction(
-  productId: string,
-  upsellId: string,
-): Promise<ActionState> {
+export async function linkUpsellAction(productId: string, upsellId: string): Promise<ActionState> {
   const denied = await assertCanWrite();
   if (denied) return denied;
 
@@ -429,4 +437,47 @@ export async function unlinkUpsellAction(
 
   revalidateCatalog(productId);
   return { ok: true };
+}
+
+export async function importCsv(_: ActionState, data: FormData): Promise<ActionState> {
+  const file = data.get("file");
+  if (!(file instanceof File) || file.size > 750000) return { error: "Choose a CSV under 750 KB." };
+  try {
+    const { parse } = await import("csv-parse/sync");
+    const { serverGet } = await import("../server-api");
+    const categories = await serverGet<Category[]>("/catalog/categories");
+    const records = parse(await file.text(), {
+      bom: true,
+      columns: true,
+      trim: true,
+      skip_empty_lines: true,
+      max_record_size: 5000,
+    }) as Record<string, string>[];
+    if (!records.length || records.length > 500)
+      return { error: "Import 1 to 500 products at a time." };
+    const rows = records.map((r, i) => {
+      const category = categories.find((c) => c.slug === r.category || c.name === r.category);
+      if (
+        !category ||
+        !r.name ||
+        !/^\d{1,7}(\.\d{1,2})?$/.test(r.dailyRate ?? "") ||
+        !/^[1-9]\d{0,5}$/.test(r.stock ?? "")
+      ) {
+        throw new Error("Check category, name, dailyRate and stock on row " + (i + 2));
+      }
+      return {
+        categoryId: category.id,
+        name: r.name,
+        slug: slugify(r.slug || r.name),
+        stockQty: Number(r.stock),
+        dailyPriceMinor: Math.round(Number(r.dailyRate) * 100),
+        description: r.description,
+      };
+    });
+    await serverPost("/catalog/import", { rows });
+    revalidateCatalog();
+    return { ok: true, id: String(rows.length) };
+  } catch (e) {
+    return toActionState(e);
+  }
 }

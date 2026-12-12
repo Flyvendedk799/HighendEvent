@@ -4,7 +4,7 @@ test("a new merchant can publish a rental and receive a pickup booking", async (
   page,
   baseURL,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(600_000);
   const apex = new URL(baseURL!);
   test.skip(!apex.hostname.endsWith(".localhost"), "Creates a store on the local test platform");
   apex.hostname = "localhost";
@@ -19,9 +19,9 @@ test("a new merchant can publish a rental and receive a pickup booking", async (
   await page.getByLabel("Password").fill("local-hire-test");
   await page.getByRole("button", { name: "Create my store" }).click();
   await expect(page).toHaveURL(/admin\/go-live/);
-  await expect(page.getByRole("link", { name: /Preview hire-/ })).toHaveAttribute(
-    "href",
-    shop.origin,
+  await expect(page.getByText("Store setup · draft")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Preview & test a booking" })).toHaveAttribute(
+    "type", "submit",
   );
   await page.getByRole("link", { name: /^Publish something to rent/ }).click();
   await expect(page.getByText(/Amounts in DKK/)).toBeVisible();
@@ -30,8 +30,12 @@ test("a new merchant can publish a rental and receive a pickup booking", async (
   await page.getByRole("button", { name: "Create product" }).click();
   await expect(page.getByText("Product created", { exact: true })).toBeVisible();
   const preview = page.getByRole("link", { name: /View this product/ });
-  await expect(preview).toHaveAttribute("href", `${shop.origin}/product/studio-tripod`);
-  await preview.click();
+  await expect(preview).toHaveAttribute("href", "/admin/preview?path=/product/studio-tripod");
+  await page.getByRole("link", { name: "continue store setup" }).click();
+  await page.getByRole("button", { name: "4. Publish" }).click();
+  await page.getByRole("button", { name: "Publish store", exact: true }).click();
+  await expect(page.getByText("Store setup · live")).toBeVisible();
+  await page.goto(`${shop.origin}/product/studio-tripod`);
   await page.waitForURL(`${shop.origin}/product/studio-tripod`, { waitUntil: "load" });
   await expect(page.getByRole("heading", { name: "Studio tripod" })).toBeVisible();
   const days = page.locator('button[aria-label$=" available"]:enabled');
@@ -59,7 +63,9 @@ test("a new merchant can publish a rental and receive a pickup booking", async (
   await page.goto(new URL("/admin/bookings", apex).href);
   await expect(page.getByText("Jo Renter").first()).toBeVisible();
   await page.goto(new URL("/admin/go-live", apex).href);
-  await page.getByRole("link", { name: /^Connect Stripe/ }).click();
+  const payments = page.getByRole("link", { name: /Set up: Online payments disabled/ });
+  await expect(payments).toHaveAttribute("href", "/admin/settings?tab=payments");
+  await page.goto(new URL((await payments.getAttribute("href"))!, apex).href);
   await expect(page.getByRole("tab", { name: "Payments" })).toHaveAttribute(
     "aria-selected",
     "true",

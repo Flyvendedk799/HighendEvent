@@ -13,6 +13,7 @@ async function attentionCount(): Promise<number> {
     return bookings.filter(
       (b) =>
         !b.isDeleted &&
+        !b.isTest &&
         (b.startDate.slice(0, 10) === today || b.endDate.slice(0, 10) === today),
     ).length;
   } catch {
@@ -20,13 +21,12 @@ async function attentionCount(): Promise<number> {
   }
 }
 
-export default async function AdminConsoleLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default async function AdminConsoleLayout({ children }: { children: React.ReactNode }) {
   const session = await requireStaff();
-  const [{ bootstrap, origin }, attention] = await Promise.all([adminStorefront(), attentionCount()]);
+  const [{ bootstrap, origin }, attention] = await Promise.all([
+    adminStorefront(),
+    attentionCount(),
+  ]);
 
   async function logout() {
     "use server";
@@ -41,7 +41,7 @@ export default async function AdminConsoleLayout({
       staffRole={session.staffRole ?? "STAFF"}
       attentionCount={attention}
       payoutsReady={bootstrap?.tenant.connectOnboarded ?? false}
-      storefrontUrl={origin || "/"}
+      storefrontUrl={bootstrap?.store.visibility === "LIVE" ? origin : "/admin/preview"}
       primaryDomain={bootstrap?.tenant.primaryDomain ?? null}
       logout={logout}
     >

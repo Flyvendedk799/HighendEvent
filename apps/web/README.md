@@ -1,6 +1,6 @@
 # @rentora/web
 
-Next.js 15 (App Router) TypeScript frontend for the Rentora multi-tenant rental CMS.
+Next.js 15 (App Router) TypeScript frontend for the alarent rental platform.
 
 ## Surfaces
 

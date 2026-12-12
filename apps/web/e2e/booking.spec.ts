@@ -121,7 +121,7 @@ test.describe("admin", () => {
 
     await expect(page.getByRole("progressbar")).toBeVisible();
     // Stripe is not configured in the test environment, so this must read as incomplete.
-    await expect(page.getByText(/connect stripe/i)).toBeVisible();
+    await expect(page.getByText(/online payments disabled/i)).toBeVisible();
   });
 });
 

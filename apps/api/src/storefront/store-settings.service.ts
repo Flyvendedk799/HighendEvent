@@ -1,3 +1,4 @@
+import { stripeKey as activeStripeKey } from "../billing/provider";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PaymentModel, Prisma, TaxMode } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
@@ -5,6 +6,9 @@ import { requireTenantId } from "../common/tenant.util";
 import { tenantSubdomain } from "../common/platform";
 
 export type StoreSettingsInput = {
+  visibility?: string;
+  agreement?: string;
+  industry?: string;
   name?: string;
   tagline?: string | null;
   localeDefault?: string;
@@ -49,10 +53,23 @@ export class StoreSettingsService {
   async update(input: StoreSettingsInput) {
     const store = await this.get();
 
+    if (input.visibility === "LIVE" && !(await this.goLiveChecklist()).readyToLaunch) {
+      throw new BadRequestException("Finish the required launch steps before publishing");
+    }
+    if (input.timezone !== undefined) {
+      try {
+        new Intl.DateTimeFormat("en", { timeZone: input.timezone });
+      } catch {
+        throw new BadRequestException("Choose a valid time zone");
+      }
+    }
     if (input.brandColors) this.assertColors(input.brandColors);
     if (input.fonts) this.assertFonts(input.fonts);
 
-    if (input.taxPercentBps !== undefined && (input.taxPercentBps < 0 || input.taxPercentBps > 10_000)) {
+    if (
+      input.taxPercentBps !== undefined &&
+      (input.taxPercentBps < 0 || input.taxPercentBps > 10_000)
+    ) {
       throw new BadRequestException("Tax must be between 0% and 100%");
     }
     if (
@@ -80,6 +97,16 @@ export class StoreSettingsService {
         ...(fonts ? { fonts: fonts as Prisma.InputJsonObject } : {}),
       },
       include: { theme: true },
+    });
+  }
+
+  async saveDesign(input: import("./design.dto").SaveDesignDto) {
+    const store = await this.get();
+    const design = JSON.parse(JSON.stringify(input.design)) as Prisma.InputJsonObject;
+    return this.prisma.store.update({
+      where: { id: store.id },
+      data: { designDraft: design, ...(input.publish ? { design } : {}) },
+      select: { id: true },
     });
   }
 
@@ -130,7 +157,10 @@ export class StoreSettingsService {
         this.prisma.store.findFirst({ where: { tenantId }, include: { theme: true } }),
         this.prisma.product.count({
           where: {
-            tenantId, isActive: true, stockQty: { gt: 0 }, dailyPriceMinor: { gt: 0 },
+            tenantId,
+            isActive: true,
+            stockQty: { gt: 0 },
+            dailyPriceMinor: { gt: 0 },
             category: { tenantId, isActive: true },
           },
         }),
@@ -167,7 +197,9 @@ export class StoreSettingsService {
         label: "Publish something to rent",
         done: productCount > 0,
         href: categoryCount ? "/admin/products/new" : "/admin/categories",
-        detail: productCount ? `${productCount} published with stock and a daily rate` : "Add stock and a daily rate in an active category",
+        detail: productCount
+          ? `${productCount} published with stock and a daily rate`
+          : "Add stock and a daily rate in an active category",
         required: true,
       },
       {
@@ -180,24 +212,34 @@ export class StoreSettingsService {
       },
       {
         key: "payouts",
-        label: "Connect Stripe so you can be paid",
-        done: tenant.connectOnboarded,
+        label: activeStripeKey() ? "Connect Stripe so you can be paid" : "Online payments disabled",
+        done: Boolean(activeStripeKey() && tenant.connectOnboarded),
         href: "/admin/settings?tab=payments",
-        detail: tenant.connectOnboarded ? "Payouts enabled" : "Not connected",
-        required: true,
+        detail: !activeStripeKey()
+          ? "Collect payment offline"
+          : tenant.connectOnboarded
+            ? "Payouts enabled"
+            : "Not connected",
+        required: Boolean(activeStripeKey()),
       },
       {
         key: "theme",
         label: "Choose a storefront theme",
-        done: Boolean(store.theme && Object.keys(store.theme.tokens ?? {}).length > 0),
+        done: Boolean(
+          store.design || (store.theme && Object.keys(store.theme.tokens ?? {}).length > 0),
+        ),
         href: "/admin/theme",
         detail: store.theme?.name ?? "Not set",
         required: false,
       },
       {
         key: "location",
-        label: delivery ? "Set a primary delivery origin with coordinates" : "Add your pickup location",
-        done: Boolean(location && (!delivery || (location.latitude != null && location.longitude != null))),
+        label: delivery
+          ? "Set a primary delivery origin with coordinates"
+          : "Add your pickup location",
+        done: Boolean(
+          location && (!delivery || (location.latitude != null && location.longitude != null)),
+        ),
         href: "/admin/locations",
         detail: location?.name ?? "Not set",
         required: Boolean(delivery),
@@ -213,7 +255,7 @@ export class StoreSettingsService {
       {
         key: "domain",
         label: "Connect your own domain",
-        done: domains.some((domain) => domain.verified),
+        done: domains.some((domain) => domain.verified && domain.sslStatus === "active"),
         href: "/admin/settings?tab=domains",
         detail: domains.length
           ? domains.map((d) => `${d.hostname} (${d.verified ? "verified" : "pending"})`).join(", ")
@@ -226,10 +268,13 @@ export class StoreSettingsService {
 
     return {
       items,
+      visibility: store.visibility,
       readyToLaunch: required.every((item) => item.done),
       completed: items.filter((item) => item.done).length,
       total: items.length,
-      storefrontUrl: domains.find((d) => d.verified)?.hostname ?? tenantSubdomain(tenant.slug),
+      storefrontUrl:
+        domains.find((d) => d.verified && d.sslStatus === "active")?.hostname ??
+        tenantSubdomain(tenant.slug),
     };
   }
 

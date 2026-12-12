@@ -1,16 +1,10 @@
 import { Body, Controller, Post } from "@nestjs/common";
 import { Type } from "class-transformer";
-import {
-  IsArray,
-  IsInt,
-  IsOptional,
-  IsString,
-  Min,
-  ValidateNested,
-} from "class-validator";
+import { IsArray, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from "class-validator";
 import { PricingService } from "./pricing.service";
 
 class PricingItemDto {
+  @IsOptional() @IsInt() @Min(1) @Max(24) hours?: number;
   @IsString() productId!: string;
   @Type(() => Number) @IsInt() @Min(1) quantity!: number;
   @IsString() startDate!: string;

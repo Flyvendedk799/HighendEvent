@@ -46,6 +46,7 @@ export async function readCart(): Promise<CartSummary> {
 }
 
 export async function addToCartAction(input: {
+  hours?: number;
   productId: string;
   quantity: number;
   startDate: string;
@@ -142,4 +143,23 @@ export async function mergeGuestCartAction(): Promise<ActionState> {
 
   revalidateCart();
   return { ok: true };
+}
+
+export async function addPackage(
+  productIds: string[],
+  startDate: string,
+  endDate: string,
+): Promise<ActionState> {
+  try {
+    await serverPost("/cart/bundle", {
+      sessionId: await ensureCartSessionId(),
+      productIds,
+      startDate,
+      endDate,
+    });
+    revalidateCart();
+    return { ok: true };
+  } catch (e) {
+    return toActionState(e);
+  }
 }

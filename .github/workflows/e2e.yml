@@ -71,6 +71,9 @@ jobs:
             sleep 2
           done
 
+      - name: Exercise merchant activation and tenant isolation
+        run: ALARENT_TEST_DB=1 node scripts/test-merchant-flow.mjs
+
       - name: Install browsers
         run: pnpm --filter @rentora/web exec playwright install --with-deps chromium
 

@@ -20,12 +20,13 @@ export class AnalyticsService {
     const [bookingsTotal, bookings30d, bookingsPrev30d, revenue, revenue30d, customers, products] =
       await Promise.all([
         this.prisma.booking.count({
-          where: { tenantId, isDeleted: false, statusKey: { not: CANCELLED } },
+          where: { tenantId, isDeleted: false, isTest: false, statusKey: { not: CANCELLED } },
         }),
         this.prisma.booking.count({
           where: {
             tenantId,
             isDeleted: false,
+            isTest: false,
             statusKey: { not: CANCELLED },
             createdAt: { gte: since },
           },
@@ -34,18 +35,20 @@ export class AnalyticsService {
           where: {
             tenantId,
             isDeleted: false,
+            isTest: false,
             statusKey: { not: CANCELLED },
             createdAt: { gte: previousStart, lt: since },
           },
         }),
         this.prisma.booking.aggregate({
-          where: { tenantId, isDeleted: false, statusKey: { not: CANCELLED } },
+          where: { tenantId, isDeleted: false, isTest: false, statusKey: { not: CANCELLED } },
           _sum: { totalMinor: true, depositMinor: true, remainingMinor: true },
         }),
         this.prisma.booking.aggregate({
           where: {
             tenantId,
             isDeleted: false,
+            isTest: false,
             statusKey: { not: CANCELLED },
             createdAt: { gte: since },
           },
@@ -57,7 +60,7 @@ export class AnalyticsService {
 
     const byStatus = await this.prisma.booking.groupBy({
       by: ["statusKey"],
-      where: { tenantId, isDeleted: false },
+      where: { tenantId, isDeleted: false, isTest: false },
       _count: { _all: true },
     });
 
@@ -98,6 +101,7 @@ export class AnalyticsService {
       where: {
         tenantId,
         isDeleted: false,
+        isTest: false,
         statusKey: { not: CANCELLED },
         createdAt: { gte: start },
       },
@@ -145,6 +149,7 @@ export class AnalyticsService {
           booking: {
             tenantId,
             isDeleted: false,
+            isTest: false,
             statusKey: { not: CANCELLED },
             startDate: { lte: end },
             endDate: { gte: start },
@@ -159,7 +164,10 @@ export class AnalyticsService {
       }),
     ]);
 
-    const stats = new Map<string, { rentedUnitDays: number; revenueMinor: number; bookings: number }>();
+    const stats = new Map<
+      string,
+      { rentedUnitDays: number; revenueMinor: number; bookings: number }
+    >();
 
     for (const item of items) {
       // Only the part of the booking that falls inside the window counts.
@@ -204,7 +212,7 @@ export class AnalyticsService {
   }
 
   /**
-   * How far shoppers get. Carts are the closest thing to a session count Rentora has, so this
+   * How far shoppers get. Carts are the closest thing to a session count alarent has, so this
    * is described as cart-to-booking rather than dressed up as a full funnel.
    */
   async conversion(days = 30) {
@@ -215,14 +223,24 @@ export class AnalyticsService {
     const [cartsStarted, bookingsCreated, bookingsPaid, bookingsCancelled] = await Promise.all([
       this.prisma.cart.count({ where: { tenantId, createdAt: { gte: since } } }),
       this.prisma.booking.count({
-        where: { tenantId, isDeleted: false, createdAt: { gte: since } },
+        where: { tenantId, isDeleted: false, isTest: false, createdAt: { gte: since } },
       }),
       this.prisma.booking.count({
         where: {
           tenantId,
           isDeleted: false,
+          isTest: false,
           createdAt: { gte: since },
-          statusKey: { in: ["deposit_paid", "fully_paid", "out_for_delivery", "returned_good", "returned_damaged", "deposit_refunded"] },
+          statusKey: {
+            in: [
+              "deposit_paid",
+              "fully_paid",
+              "out_for_delivery",
+              "returned_good",
+              "returned_damaged",
+              "deposit_refunded",
+            ],
+          },
         },
       }),
       this.prisma.booking.count({
@@ -248,7 +266,7 @@ export class AnalyticsService {
     const tenantId = requireTenantId();
 
     const bookings = await this.prisma.booking.findMany({
-      where: { tenantId, isDeleted: false, statusKey: { not: CANCELLED } },
+      where: { tenantId, isDeleted: false, isTest: false, statusKey: { not: CANCELLED } },
       select: { items: { select: { nameSnapshot: true, productId: true } } },
     });
 
@@ -272,9 +290,7 @@ export class AnalyticsService {
       }
     }
 
-    return [...pairs.values()]
-      .sort((a, b) => b.count - a.count)
-      .slice(0, limit);
+    return [...pairs.values()].sort((a, b) => b.count - a.count).slice(0, limit);
   }
 
   /** Bookings per weekday over the window, so staff can see when the vans go out. */
@@ -287,6 +303,7 @@ export class AnalyticsService {
       where: {
         tenantId,
         isDeleted: false,
+        isTest: false,
         statusKey: { not: CANCELLED },
         startDate: { gte: since },
       },

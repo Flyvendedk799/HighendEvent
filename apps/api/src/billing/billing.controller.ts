@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Post, UseGuards } from "@nestjs/common";
 import { PlanTier } from "@prisma/client";
-import { IsEnum, IsOptional, IsString, IsUrl } from "class-validator";
+import { IsEnum, IsUrl } from "class-validator";
 import { BillingService } from "./billing.service";
 import { ConnectService } from "./connect.service";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
@@ -9,7 +9,6 @@ import { Roles, StaffRoles, ADMIN_STAFF_ROLES } from "../auth/roles.decorator";
 
 class SubscribeDto {
   @IsEnum(PlanTier) plan!: PlanTier;
-  @IsOptional() @IsString() tenantId?: string;
 }
 
 class OnboardingLinkDto {
@@ -48,7 +47,7 @@ export class BillingController {
   @Roles("staff", "platform")
   @StaffRoles(...ADMIN_STAFF_ROLES)
   subscribe(@Body() body: SubscribeDto) {
-    return this.billing.createSubscriptionStub(body);
+    return this.billing.requestPlan(body.plan);
   }
 
   @Delete("subscription")
@@ -56,7 +55,7 @@ export class BillingController {
   @Roles("staff", "platform")
   @StaffRoles(...ADMIN_STAFF_ROLES)
   cancel() {
-    return this.billing.cancelSubscriptionStub();
+    return this.billing.requestPlan(null);
   }
 
   @Get("connect/status")

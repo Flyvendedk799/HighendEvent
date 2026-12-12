@@ -7,6 +7,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { requireTenantId } from "../common/tenant.util";
+import { planLimits } from "../billing/plan-limits";
 import { BillingService } from "../billing/billing.service";
 
 export type CategoryInput = {
@@ -23,6 +24,11 @@ export type ProductInput = {
   name: string;
   slug: string;
   description?: string;
+  hourlyPriceMinor?: number | null;
+  weeklyPriceMinor?: number | null;
+  seasonStart?: string | null;
+  seasonEnd?: string | null;
+  seasonPriceMinor?: number | null;
   dailyPriceMinor: number;
   weekendPriceMinor?: number;
   weekendPackageMinor?: number;
@@ -162,7 +168,7 @@ export class CatalogService {
   async getProductBySlug(slug: string) {
     const tenantId = requireTenantId();
     const product = await this.prisma.product.findFirst({
-      where: { slug, tenantId },
+      where: { slug, tenantId, isActive: true },
       include: this.productDetailInclude(),
     });
     if (!product) throw new NotFoundException("Product not found");
@@ -177,6 +183,52 @@ export class CatalogService {
     });
     if (!store) throw new NotFoundException("Store not configured for this tenant");
     return store.currency;
+  }
+
+  async importRows(rows: ProductInput[]) {
+    const tenantId = requireTenantId();
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${tenantId} FOR UPDATE`;
+      const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+      const store = await tx.store.findFirstOrThrow({ where: { tenantId } });
+      const categories = await tx.category.findMany({ where: { tenantId, isActive: true } });
+      const count = await tx.product.count({ where: { tenantId, isActive: true } });
+      const max = planLimits(tenant.plan).maxProducts;
+      if (max !== null && count + rows.length > max)
+        throw new BadRequestException("This import exceeds your published product limit");
+      const slugs = new Set(rows.map((r) => r.slug));
+      if (
+        slugs.size !== rows.length ||
+        (await tx.product.count({ where: { tenantId, slug: { in: [...slugs] } } }))
+      ) {
+        throw new ConflictException(
+          "Product addresses must be unique, including existing inventory",
+        );
+      }
+      return tx.product.createMany({
+        data: rows.map((r, index) => {
+          if (
+            !categories.some((c) => c.id === r.categoryId) ||
+            !r.name.trim() ||
+            !/^[a-z0-9-]+$/.test(r.slug) ||
+            !r.stockQty ||
+            !r.dailyPriceMinor
+          ) {
+            throw new BadRequestException("Invalid product on CSV row " + (index + 2));
+          }
+          return {
+            tenantId,
+            categoryId: r.categoryId,
+            name: r.name.trim(),
+            slug: r.slug,
+            stockQty: r.stockQty,
+            dailyPriceMinor: r.dailyPriceMinor,
+            currency: store.currency,
+            description: r.description,
+          };
+        }),
+      });
+    });
   }
 
   async createProduct(data: ProductInput) {
@@ -201,7 +253,16 @@ export class CatalogService {
 
   async updateProduct(id: string, data: Partial<ProductInput>) {
     const tenantId = requireTenantId();
-    await this.getProduct(id);
+    const current = await this.getProduct(id);
+    if (
+      data.stockQty !== undefined &&
+      data.stockQty < current.stockQty &&
+      data.stockQty < (await this.prisma.productUnit.count({ where: { productId: id } }))
+    ) {
+      throw new ConflictException("Stock must cover all registered units");
+    }
+    if (!current.isActive && data.isActive)
+      await this.billing.assertWithinLimit("products", tenantId);
 
     if (typeof data.categoryId === "string") {
       await this.ensureCategory(tenantId, data.categoryId);
@@ -235,6 +296,11 @@ export class CatalogService {
         slug,
         description: source.description,
         dailyPriceMinor: source.dailyPriceMinor,
+        hourlyPriceMinor: source.hourlyPriceMinor,
+        weeklyPriceMinor: source.weeklyPriceMinor,
+        seasonPriceMinor: source.seasonPriceMinor,
+        seasonStart: source.seasonStart,
+        seasonEnd: source.seasonEnd,
         weekendPriceMinor: source.weekendPriceMinor,
         weekendPackageMinor: source.weekendPackageMinor,
         depositMinor: source.depositMinor,
@@ -439,19 +505,61 @@ export class CatalogService {
 
   async createBlackout(
     productId: string,
-    data: { startDate: string; endDate: string; reason?: string },
+    data: { startDate: string; endDate: string; reason?: string; unitId?: string },
   ) {
     await this.getProduct(productId);
     if (data.endDate < data.startDate) {
       throw new BadRequestException("endDate must be on or after startDate");
     }
-    return this.prisma.blackoutDate.create({
-      data: {
-        productId,
-        startDate: new Date(data.startDate),
-        endDate: new Date(data.endDate),
-        reason: data.reason,
-      },
+    const tenantId = requireTenantId();
+    const startDate = new Date(data.startDate),
+      endDate = new Date(data.endDate);
+    if (!Number.isFinite(+startDate) || !Number.isFinite(+endDate))
+      throw new BadRequestException("Check the dates");
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${tenantId} FOR UPDATE`;
+      if (
+        data.unitId &&
+        !(await tx.productUnit.findFirst({ where: { productId, id: data.unitId } }))
+      )
+        throw new NotFoundException("Unit not found");
+      const booked = await tx.bookingItem.aggregate({
+        where: {
+          productId,
+          booking: {
+            tenantId,
+            isDeleted: false,
+            isTest: false,
+            statusKey: { not: "cancelled" },
+            startDate: { lte: endDate },
+            endDate: { gte: startDate },
+          },
+        },
+        _sum: { quantity: true },
+      });
+      if (booked._sum.quantity) {
+        const product = await tx.product.findUniqueOrThrow({ where: { id: productId } });
+        const occupied = await tx.blackoutDate.findMany({
+          where: { productId, startDate: { lte: endDate }, endDate: { gte: startDate } },
+          select: { unitId: true },
+        });
+        const unavailable = new Set([...occupied.map((b) => b.unitId), data.unitId]);
+        if (
+          !data.unitId ||
+          unavailable.has(null) ||
+          booked._sum.quantity + unavailable.size > product.stockQty ||
+          (await tx.productUnit.findFirst({
+            where: {
+              id: data.unitId,
+              booking: { startDate: { lte: endDate }, endDate: { gte: startDate } },
+            },
+          }))
+        )
+          throw new ConflictException("Move conflicting reservations before blocking these dates");
+      }
+      return tx.blackoutDate.create({
+        data: { productId, unitId: data.unitId || null, startDate, endDate, reason: data.reason },
+      });
     });
   }
 

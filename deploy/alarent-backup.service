@@ -1,0 +1,8 @@
+[Unit]
+Description=alarent PostgreSQL backup
+
+[Service]
+Type=oneshot
+User=alarent-backup
+EnvironmentFile=/etc/alarent/backup.env
+ExecStart=/opt/alarent/scripts/backup-postgres.sh

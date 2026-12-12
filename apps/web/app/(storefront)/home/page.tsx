@@ -1,3 +1,4 @@
+import { ShopSections } from "@/components/shop-sections";
 import Link from "next/link";
 import { EmptyState, LiveDot } from "@rentora/ui";
 import { ProductCard } from "@/components/product-card";
@@ -19,6 +20,16 @@ export default async function StorefrontHomePage() {
   const currency = bootstrap?.store.currency ?? "USD";
   const featured = products.slice(0, 6);
   const categories = bootstrap?.categories ?? [];
+
+  if (bootstrap?.store.design)
+    return (
+      <ShopSections
+        design={bootstrap.store.design}
+        products={products}
+        currency={currency}
+        categories={categories}
+      />
+    );
 
   const steps = [
     { title: t.home.step1Title, body: t.home.step1Body },

@@ -26,7 +26,6 @@ export default async function CheckoutPage() {
     redirect("/cart");
   }
 
-
   return (
     <div>
       <header className="border-b border-line pb-6">
@@ -50,14 +49,13 @@ export default async function CheckoutPage() {
 
       <div className="mt-7">
         <CheckoutForm
+          agreement={bootstrap?.store.agreement}
           summary={summary}
           deliveryEnabled={bootstrap?.features.deliveryEnabled ?? false}
           locale={locale}
           t={t}
           prefill={
-            session?.role === "customer"
-              ? { email: session.email, name: session.name }
-              : null
+            session?.role === "customer" ? { email: session.email, name: session.name } : null
           }
         />
       </div>

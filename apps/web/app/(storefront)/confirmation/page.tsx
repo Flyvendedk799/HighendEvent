@@ -8,6 +8,8 @@ export const metadata = { title: "Booking confirmed" };
 export const dynamic = "force-dynamic";
 
 type Confirmation = {
+  offline: boolean;
+  isTest: boolean;
   bookingNo: string;
   customerName: string;
   email: string;
@@ -39,7 +41,7 @@ export default async function ConfirmationPage({
 }: {
   searchParams: Promise<{ session_id?: string; stub?: string }>;
 }) {
-  const { session_id: sessionId, stub } = await searchParams;
+  const { session_id: sessionId } = await searchParams;
   const [session, t, locale] = await Promise.all([getSession(), getT(), getLocale()]);
 
   if (!sessionId) {
@@ -94,15 +96,25 @@ export default async function ConfirmationPage({
           {t.confirmation.thanks}, {booking.customerName.split(" ")[0]}
         </h1>
         <p className="mt-2 text-paper-mute">
-          {t.confirmation.bookingIs} <span className="font-mono text-paper">{booking.bookingNo}</span>. {t.confirmation.sentTo}{" "}
-          {booking.email}.
+          {t.confirmation.bookingIs}{" "}
+          <span className="font-mono text-paper">{booking.bookingNo}</span>.{" "}
+          {!booking.isTest && (
+            <>
+              {booking.offline ? "Contact email" : t.confirmation.sentTo} {booking.email}.
+            </>
+          )}
         </p>
       </div>
 
-      {stub ? (
-        <Banner tone="info" title="No payment was taken" className="mt-6">
-          This store has not finished connecting its payment account, so nothing was charged. The
-          team will be in touch to arrange payment.
+      {booking.offline ? (
+        <Banner
+          tone="info"
+          title={booking.isTest ? "Test booking · no inventory reserved" : "No payment was taken"}
+          className="mt-6"
+        >
+          {booking.isTest
+            ? "No payment was taken and no confirmation email was sent."
+            : "Arrange payment and handover directly with the store."}
         </Banner>
       ) : null}
 
@@ -117,13 +129,19 @@ export default async function ConfirmationPage({
             </p>
           </div>
           <Badge tone={booking.remainingMinor > 0 ? "warning" : "success"}>
-            {booking.remainingMinor > 0 ? t.confirmation.depositPaid : t.confirmation.paidInFull}
+            {booking.offline
+              ? "Payment pending"
+              : booking.remainingMinor > 0
+                ? t.confirmation.depositPaid
+                : t.confirmation.paidInFull}
           </Badge>
         </div>
 
         <div className="mt-5 border-t border-line-soft pt-5">
           <p className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-paper-faint">
-            {booking.deliveryType === "DELIVERY" ? t.confirmation.deliveringTo : t.confirmation.collectFromUs}
+            {booking.deliveryType === "DELIVERY"
+              ? t.confirmation.deliveringTo
+              : t.confirmation.collectFromUs}
           </p>
           <p className="mt-1 text-[13.5px]">
             {booking.deliveryType === "DELIVERY"

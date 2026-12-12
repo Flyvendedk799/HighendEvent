@@ -98,7 +98,11 @@ export default async function ProductDetailPage({
 
       {created ? (
         <Banner tone="success" title="Product created" className="mb-6">
-          Add photos below or <Link className="underline" href="/admin/go-live">continue store setup</Link>.
+          Add photos below or{" "}
+          <Link className="underline" href="/admin/go-live">
+            continue store setup
+          </Link>
+          .
         </Banner>
       ) : null}
 
@@ -123,11 +127,7 @@ export default async function ProductDetailPage({
         </TabsContent>
 
         <TabsContent value="media">
-          <ProductMedia
-            productId={product.id}
-            images={product.images ?? []}
-            storage={storage}
-          />
+          <ProductMedia productId={product.id} images={product.images ?? []} storage={storage} />
         </TabsContent>
 
         <TabsContent value="availability">
@@ -140,7 +140,15 @@ export default async function ProductDetailPage({
       </Tabs>
 
       <p className="mt-8 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-paper-faint">
-        <Link href={`${origin}/product/${product.slug}`} className="hover:underline">
+        <Link
+          prefetch={false}
+          href={
+            bootstrap?.store.visibility === "LIVE"
+              ? `${origin}/product/${product.slug}`
+              : `/admin/preview?path=/product/${product.slug}`
+          }
+          className="hover:underline"
+        >
           View this product on your storefront →
         </Link>
       </p>

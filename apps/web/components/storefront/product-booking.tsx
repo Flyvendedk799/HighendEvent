@@ -96,6 +96,8 @@ export function ProductBooking({
   const [deliveryType, setDeliveryType] = useState<"PICKUP" | "DELIVERY">("PICKUP");
   const [upsellIds, setUpsellIds] = useState<string[]>([]);
 
+  const [duration, setDuration] = useState(0);
+  const hours = range.start === range.end && duration ? duration : undefined;
   const [quote, setQuote] = useState<PricingBreakdown | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +129,9 @@ export function ProductBooking({
     setQuoting(true);
 
     void getQuoteAction({
-      items: [{ productId: product.id, quantity, startDate: range.start, endDate: range.end }],
+      items: [
+        { hours, productId: product.id, quantity, startDate: range.start, endDate: range.end },
+      ],
     }).then((result) => {
       if (cancelled) return;
       setQuoting(false);
@@ -143,7 +147,7 @@ export function ProductBooking({
     return () => {
       cancelled = true;
     };
-  }, [product.id, quantity, range.start, range.end]);
+  }, [hours, product.id, quantity, range.start, range.end]);
 
   const rentalDays = useMemo(() => {
     if (!range.start || !range.end) return 0;
@@ -180,6 +184,7 @@ export function ProductBooking({
 
     startAdding(async () => {
       const result = await addToCartAction({
+        hours,
         productId: product.id,
         quantity,
         startDate: range.start!,
@@ -238,6 +243,26 @@ export function ProductBooking({
             </p>
           </div>
 
+          {product.hourlyPriceMinor &&
+          product.minRentalDays === 1 &&
+          range.start &&
+          range.start === range.end ? (
+            <label className="mb-4 block text-sm">
+              Duration · reserves the full date
+              <select
+                className="ml-3 bg-ink-raised p-2"
+                value={duration}
+                onChange={(e) => setDuration(Number(e.target.value))}
+              >
+                <option value="0">Full day</option>
+                {Array.from({ length: 24 }, (_, i) => (
+                  <option key={i} value={i + 1}>
+                    {i + 1} h
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <Calendar
             days={days}
             value={range}
@@ -367,7 +392,10 @@ export function ProductBooking({
               </p>
               <ul className="space-y-3">
                 {upsells.map((link) => (
-                  <li key={link.upsellProduct.id} className="flex items-start justify-between gap-3">
+                  <li
+                    key={link.upsellProduct.id}
+                    className="flex items-start justify-between gap-3"
+                  >
                     <Checkbox
                       checked={upsellIds.includes(link.upsellProduct.id)}
                       onChange={(e) =>

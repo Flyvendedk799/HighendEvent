@@ -64,12 +64,10 @@ export default async function AdminLoginPage({
         </span>
       }
     >
-      <AuthForm
-        action={staffLoginAction}
-        fields={fields}
-        submitLabel="Sign in"
-        next={next}
-      />
+      <AuthForm action={staffLoginAction} fields={fields} submitLabel="Sign in" next={next} />
+      <a className="mt-4 block text-sm text-signal" href="/recover?role=staff">
+        Forgot your password?
+      </a>
     </AuthCard>
   );
 }
