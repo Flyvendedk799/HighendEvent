@@ -35,9 +35,9 @@ export function PayoutsCard({ status }: { status: ConnectStatus | null }) {
     return (
       <Card>
         <CardHeader title="Payouts" />
-        <Banner tone="info" title="Stripe is not configured on this deployment">
-          {status?.disabledReason ??
-            "Set STRIPE_SECRET_KEY on the API to enable payouts. Until then, bookings are taken without charging a card and are clearly labelled as such."}
+        <Banner tone="info" title="Offline payments">
+          Customers can reserve rentals without entering card details. Collect payment directly
+          and record the receipt on the booking invoice.
         </Banner>
       </Card>
     );

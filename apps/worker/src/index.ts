@@ -1,3 +1,4 @@
+import { schedules } from "./schedules.js";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { QUEUE_NAMES } from "./queues.js";
@@ -32,7 +33,7 @@ for (const worker of workers) {
   });
 }
 
-console.log(`[worker] connected to ${redisUrl}`);
+const stopSchedules = schedules(connection);
 console.log(`[worker] listening on queues: ${Object.values(QUEUE_NAMES).join(", ")}`);
 
 let shuttingDown = false;
@@ -45,6 +46,7 @@ async function shutdown(signal: string) {
   console.log(`[worker] ${signal} received, shutting down gracefully…`);
 
   await Promise.allSettled(workers.map((w) => w.close()));
+  await stopSchedules();
   connection.disconnect();
   console.log("[worker] shutdown complete");
   process.exit(0);

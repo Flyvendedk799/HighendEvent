@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  Patch,
-  Post,
-  UseGuards,
-} from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
 import { IsBoolean, IsNumber, IsOptional, IsString, MinLength } from "class-validator";
 import { Type } from "class-transformer";
 import { LocationsService } from "./locations.service";
@@ -23,6 +14,7 @@ class LocationDto {
   @IsOptional() @IsString() country?: string;
   @IsOptional() @Type(() => Number) @IsNumber() latitude?: number;
   @IsOptional() @Type(() => Number) @IsNumber() longitude?: number;
+  @IsOptional() @IsBoolean() isActive?: boolean;
   @IsOptional() @IsBoolean() isPrimary?: boolean;
 }
 

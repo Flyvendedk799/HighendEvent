@@ -57,6 +57,11 @@ model PlatformUser {
 }
 
 model Tenant {
+  trialEndsAt DateTime?
+  billingState String @default("inactive")
+  requestedPlan PlanTier?
+  billingEvents BillingEvent[]
+
   id                    String    @id @default(cuid())
   name                  String
   slug                  String    @unique
@@ -97,6 +102,12 @@ model Tenant {
 }
 
 model Store {
+  visibility String @default("LIVE")
+  designDraft Json?
+  design Json?
+  industry String @default("general")
+  agreement String?
+
   id              String   @id @default(cuid())
   tenantId        String
   name            String
@@ -142,6 +153,9 @@ model CustomDomain {
 }
 
 model StaffUser {
+  resetHash String? @unique
+  resetUntil DateTime?
+
   id           String    @id @default(cuid())
   tenantId     String
   email        String
@@ -160,6 +174,9 @@ model StaffUser {
 }
 
 model Customer {
+  resetHash String? @unique
+  resetUntil DateTime?
+
   id             String   @id @default(cuid())
   tenantId       String
   email          String
@@ -235,6 +252,13 @@ model Category {
 }
 
 model Product {
+  costMinor Int @default(0)
+  weeklyPriceMinor Int?
+  hourlyPriceMinor Int?
+  seasonStart String?
+  seasonEnd String?
+  seasonPriceMinor Int?
+
   id               String   @id @default(cuid())
   tenantId         String
   categoryId       String
@@ -273,6 +297,11 @@ model Product {
 }
 
 model ProductUnit {
+  downtime BlackoutDate[]
+  bookingId String?
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  @@unique([productId, serial])
+
   id        String   @id @default(cuid())
   productId String
   sku       String?
@@ -312,6 +341,9 @@ model PricingRule {
 }
 
 model BlackoutDate {
+  unitId String?
+  unit ProductUnit? @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  @@index([unitId])
   id        String   @id @default(cuid())
   productId String
   startDate DateTime @db.Date
@@ -413,6 +445,7 @@ model Cart {
 }
 
 model CartItem {
+  hours Int?
   id           String       @id @default(cuid())
   cartId       String
   productId    String
@@ -461,6 +494,16 @@ model BookingStatusDefinition {
 }
 
 model Booking {
+  signedName String?
+  signedAt DateTime?
+  signedTerms String?
+  isTest Boolean @default(false)
+  collectedMinor Int @default(0)
+  refundedMinor Int @default(0)
+  remindersSent String[] @default([])
+  assignedUnits ProductUnit[]
+  billingEvents BillingEvent[]
+
   id                     String        @id @default(cuid())
   tenantId               String
   bookingNo              String
@@ -518,6 +561,7 @@ model Booking {
 }
 
 model BookingItem {
+  hours Int?
   id             String   @id @default(cuid())
   bookingId      String
   productId      String
@@ -728,4 +772,19 @@ model ConsentLog {
   createdAt DateTime @default(now())
 
   @@index([tenantId, subject])
+}
+
+model BillingEvent {
+  id String @id @default(cuid())
+  tenantId String
+  bookingId String?
+  kind String
+  reference String
+  currency String
+  amountMinor Int
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  booking Booking? @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  @@unique([tenantId, reference])
+  @@index([tenantId, createdAt])
 }

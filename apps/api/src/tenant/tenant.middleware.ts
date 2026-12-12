@@ -1,4 +1,5 @@
 import { Injectable, NestMiddleware, NotFoundException } from "@nestjs/common";
+import { JwtService } from "@nestjs/jwt";
 import { Request, Response, NextFunction } from "express";
 import { PrismaService } from "../prisma/prisma.service";
 import { tenantStorage, type TenantContextValue } from "./tenant.context";
@@ -7,7 +8,20 @@ type SlugHint = { slug: string; source: "header" | "subdomain" } | { hostname: s
 
 @Injectable()
 export class TenantMiddleware implements NestMiddleware {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+  ) {}
+
+  private audience(token: string | undefined, tenantId: string) {
+    if (!token) return;
+    try {
+      const claims = this.jwt.verify(token);
+      if (claims.tenantId === tenantId) return claims;
+    } catch {
+      return;
+    }
+  }
 
   async use(req: Request, _res: Response, next: NextFunction) {
     const ctx: TenantContextValue = {};
@@ -29,6 +43,24 @@ export class TenantMiddleware implements NestMiddleware {
         if (tenant.isSuspended) {
           throw new NotFoundException("This store is not available");
         }
+        const preview = this.audience(req.header("x-store-preview"), tenant.id)?.role === "preview";
+        const visibility = tenant.stores[0]?.visibility;
+        if (visibility && visibility !== "LIVE" && !preview && !req.path.startsWith("/auth/")) {
+          const role = this.audience(
+            req.header("authorization")?.replace(/^Bearer /i, ""),
+            tenant.id,
+          );
+          if (
+            role?.role !== "staff" ||
+            !role.sub ||
+            !(await this.prisma.staffUser.findFirst({
+              where: { id: role.sub, tenantId: tenant.id, isActive: true },
+              select: { id: true },
+            }))
+          )
+            throw new NotFoundException("Store is not published");
+        }
+        ctx.preview = preview;
         ctx.tenantId = tenant.id;
         ctx.tenantSlug = tenant.slug;
         ctx.storeId = tenant.stores[0]?.id;

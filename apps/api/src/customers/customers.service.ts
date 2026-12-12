@@ -16,6 +16,8 @@ export type CustomerInput = {
   isGuest?: boolean;
 };
 
+const credentials = { passwordHash: true, verifyToken: true, verifyTokenExpiresAt: true } as const;
+
 @Injectable()
 export class CustomersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -25,6 +27,7 @@ export class CustomersService {
     const q = filters.q?.trim();
 
     return this.prisma.customer.findMany({
+      omit: credentials,
       where: {
         tenantId,
         ...(filters.includeGuests === false ? { isGuest: false } : {}),
@@ -47,7 +50,10 @@ export class CustomersService {
 
   async get(id: string) {
     const tenantId = requireTenantId();
-    const customer = await this.prisma.customer.findFirst({ where: { id, tenantId } });
+    const customer = await this.prisma.customer.findFirst({
+      omit: credentials,
+      where: { id, tenantId },
+    });
     if (!customer) throw new NotFoundException("Customer not found");
     return customer;
   }
@@ -58,7 +64,7 @@ export class CustomersService {
     const customer = await this.get(id);
 
     const bookings = await this.prisma.booking.findMany({
-      where: { tenantId, customerId: id, isDeleted: false },
+      where: { tenantId, customerId: id, isDeleted: false, isTest: false },
       include: { items: true },
       orderBy: { startDate: "desc" },
     });
@@ -93,6 +99,7 @@ export class CustomersService {
   }) {
     const tenantId = requireTenantId();
     return this.prisma.customer.create({
+      omit: credentials,
       data: {
         tenantId,
         email: data.email,
@@ -113,6 +120,7 @@ export class CustomersService {
     await this.get(id);
     const { password, ...rest } = data;
     return this.prisma.customer.update({
+      omit: credentials,
       where: { id },
       data: {
         ...rest,
@@ -124,6 +132,7 @@ export class CustomersService {
   async deactivate(id: string) {
     await this.get(id);
     return this.prisma.customer.update({
+      omit: credentials,
       where: { id },
       data: { isActive: false },
     });

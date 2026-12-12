@@ -1,17 +1,18 @@
+import { adminStorefront } from "@/lib/admin-storefront";
 import Link from "next/link";
 import { Banner, Breadcrumbs, Button, Page, PageHeader } from "@rentora/ui";
 import { ProductForm } from "@/components/admin/product-form";
 import { createProductAction } from "@/lib/actions/catalog";
 import { serverGet } from "@/lib/server-api";
-import type { Category, StorefrontBootstrap } from "@/lib/types";
+import type { Category } from "@/lib/types";
 
 export const metadata = { title: "New product" };
 export const dynamic = "force-dynamic";
 
 export default async function NewProductPage() {
-  const [categories, bootstrap] = await Promise.all([
+  const [categories, { bootstrap }] = await Promise.all([
     serverGet<Category[]>("/catalog/categories?includeInactive=true", { cache: "no-store" }),
-    serverGet<StorefrontBootstrap>("/storefront/bootstrap").catch(() => null),
+    adminStorefront(),
   ]);
 
   return (

@@ -21,6 +21,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Max,
   Min,
   MinLength,
   ValidateNested,
@@ -39,6 +40,7 @@ class BookingUpsellDto {
 }
 
 class BookingItemDto {
+  @IsOptional() @IsInt() @Min(1) @Max(24) hours?: number;
   @IsString() productId!: string;
   @Type(() => Number) @IsInt() @Min(1) quantity!: number;
   @IsOptional()
@@ -133,6 +135,13 @@ export class BookingsController {
     return this.bookings.listForCustomer(user.sub);
   }
 
+  @Post("mine/:id/cancel")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("customer")
+  cancelOwn(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+    return this.bookings.cancelOwn(id, user.sub);
+  }
+
   @Get("mine/:id")
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("customer")
@@ -144,7 +153,7 @@ export class BookingsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("staff", "platform")
   @Header("Content-Type", "text/calendar; charset=utf-8")
-  @Header("Content-Disposition", 'attachment; filename="rentora-bookings.ics"')
+  @Header("Content-Disposition", 'attachment; filename="alarent-bookings.ics"')
   ics(@Query("statusKey") statusKey?: string) {
     return this.bookings.toIcs({ statusKey });
   }
@@ -168,7 +177,8 @@ export class BookingsController {
    * derives the cart and the customer from the caller rather than trusting the body.
    */
   @Post()
-  @UseGuards(OptionalJwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("staff", "platform")
   create(@CurrentUser() user: JwtPayload | undefined, @Body() body: CreateBookingDto) {
     if (user?.role !== "staff" && user?.role !== "platform") {
       throw new BadRequestException("Use /checkout/session to book from the storefront");

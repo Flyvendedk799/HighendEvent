@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { DeliveryType } from "@prisma/client";
 import { availableQuantity, calculateBookingPricing, rentalDays } from "@rentora/domain";
 import { PrismaService } from "../prisma/prisma.service";
@@ -77,9 +82,47 @@ export class CartService {
     return this.getOrCreate({ customerId: owner.customerId });
   }
 
+  async bundle(owner: CartOwner, ids: string[], startDate: string, endDate: string) {
+    const tenantId = requireTenantId();
+    if (
+      ids.length < 2 ||
+      new Set(ids).size !== ids.length ||
+      [startDate, endDate].some(
+        (d) => !/^\d{4}-\d{2}-\d{2}$/.test(d) || !Number.isFinite(Date.parse(d)),
+      ) ||
+      startDate > endDate
+    )
+      throw new BadRequestException("Check the package and dates");
+    const products = await this.prisma.product.findMany({
+      where: { tenantId, id: { in: ids }, isActive: true, category: { isActive: true } },
+    });
+    if (products.length !== ids.length) throw new NotFoundException("Package unavailable");
+    for (const product of products) {
+      this.assertRentalLength(product, startDate, endDate);
+      await this.assertAvailable(tenantId, product.id, { startDate, endDate, quantity: 1 });
+    }
+    const cart = await this.getOrCreate(owner);
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Cart" WHERE id = ${cart.id} FOR UPDATE`;
+      if (await tx.cartItem.count({ where: { cartId: cart.id, productId: { in: ids } } }))
+        throw new BadRequestException("Remove the overlapping rentals in your cart first");
+      return tx.cartItem.createMany({
+        data: ids.map((productId) => ({
+          cartId: cart.id,
+          productId,
+          quantity: 1,
+          startDate: new Date(startDate),
+          endDate: new Date(endDate),
+          deliveryType: DeliveryType.PICKUP,
+        })),
+      });
+    });
+  }
+
   async addItem(
     owner: CartOwner,
     input: {
+      hours?: number;
       productId: string;
       quantity: number;
       startDate?: string;
@@ -95,6 +138,11 @@ export class CartService {
     });
     if (!product) throw new NotFoundException("Product not found");
 
+    if (
+      input.hours &&
+      (!product.hourlyPriceMinor || !input.startDate || input.startDate !== input.endDate)
+    )
+      throw new BadRequestException("Hourly pricing requires one date");
     if (input.startDate && input.endDate) {
       await this.assertAvailable(tenantId, product.id, {
         startDate: input.startDate,
@@ -110,6 +158,7 @@ export class CartService {
     const existing = cart.items.find(
       (item) =>
         item.productId === product.id &&
+        item.hours === (input.hours ?? null) &&
         isoOrNull(item.startDate) === (input.startDate ?? null) &&
         isoOrNull(item.endDate) === (input.endDate ?? null) &&
         item.deliveryType === (input.deliveryType ?? DeliveryType.PICKUP),
@@ -131,6 +180,7 @@ export class CartService {
     } else {
       const item = await this.prisma.cartItem.create({
         data: {
+          hours: input.hours,
           cartId: cart.id,
           productId: product.id,
           quantity: Math.min(input.quantity, MAX_LINE_QUANTITY),
@@ -166,6 +216,8 @@ export class CartService {
     const endDate = data.endDate ?? isoOrNull(item.endDate) ?? undefined;
     const quantity = data.quantity ?? item.quantity;
 
+    if (item.hours && startDate !== endDate)
+      throw new BadRequestException("Hourly pricing requires one date");
     if (startDate && endDate) {
       const product = await this.prisma.product.findFirst({
         where: { id: item.productId, tenantId },
@@ -239,6 +291,13 @@ export class CartService {
         continue;
       }
 
+      if (item.hours && (!item.product.hourlyPriceMinor || startDate !== endDate)) {
+        issues.push({
+          itemId: item.id,
+          message: "Remove the expired hourly rate and choose dates again",
+        });
+        continue;
+      }
       const available = await this.availableFor(tenantId, item.productId, startDate, endDate);
       if (available < item.quantity) {
         issues.push({
@@ -257,12 +316,19 @@ export class CartService {
             id: item.product.id,
             name: item.product.name,
             dailyPriceMinor: item.product.dailyPriceMinor,
+            hourlyPriceMinor: item.product.hourlyPriceMinor,
+            weeklyPriceMinor: item.product.weeklyPriceMinor,
+            seasonStart: item.product.seasonStart,
+            seasonEnd: item.product.seasonEnd,
+            seasonPriceMinor: item.product.seasonPriceMinor,
+
             weekendPriceMinor: item.product.weekendPriceMinor,
             weekendPackageMinor: item.product.weekendPackageMinor,
             depositMinor: item.product.depositMinor,
             currency: item.product.currency,
             isActive: item.product.isActive,
           },
+          hours: item.hours,
           quantity: item.quantity,
           startDate,
           endDate,
@@ -365,12 +431,7 @@ export class CartService {
     productId: string,
     range: { startDate: string; endDate: string; quantity: number },
   ) {
-    const available = await this.availableFor(
-      tenantId,
-      productId,
-      range.startDate,
-      range.endDate,
-    );
+    const available = await this.availableFor(tenantId, productId, range.startDate, range.endDate);
     if (available < range.quantity) {
       throw new BadRequestException(
         available === 0
@@ -393,7 +454,7 @@ export class CartService {
 
     const [bookingItems, blackouts] = await Promise.all([
       this.prisma.bookingItem.findMany({
-        where: { productId, booking: { tenantId, isDeleted: false } },
+        where: { productId, booking: { tenantId, isDeleted: false, isTest: false } },
         include: { booking: true },
       }),
       this.prisma.blackoutDate.findMany({ where: { productId } }),
@@ -420,6 +481,7 @@ export class CartService {
         isDeleted: item.booking.isDeleted,
       })),
       blackouts: blackouts.map((b) => ({
+        unitId: b.unitId,
         productId,
         startDate: b.startDate,
         endDate: b.endDate,

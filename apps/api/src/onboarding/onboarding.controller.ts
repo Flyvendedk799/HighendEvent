@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Post, Query } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
-import { IsEmail, IsEnum, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
-import { PlanTier } from "@prisma/client";
+import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
+
 import { OnboardingService } from "./onboarding.service";
 
 class OnboardDto {
@@ -21,7 +21,6 @@ class OnboardDto {
   @IsString() @MinLength(8) @MaxLength(200) ownerPassword!: string;
   @IsOptional() @IsString() currency?: string;
   @IsOptional() @IsString() country?: string;
-  @IsOptional() @IsEnum(PlanTier) plan?: PlanTier;
 }
 
 @Controller("onboarding")

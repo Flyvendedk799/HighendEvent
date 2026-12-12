@@ -56,6 +56,11 @@ export type Product = {
   name: string;
   slug: string;
   description?: string | null;
+  hourlyPriceMinor?: number | null;
+  weeklyPriceMinor?: number | null;
+  seasonStart?: string | null;
+  seasonEnd?: string | null;
+  seasonPriceMinor?: number | null;
   dailyPriceMinor: number;
   weekendPriceMinor?: number | null;
   weekendPackageMinor?: number | null;
@@ -116,6 +121,7 @@ export type PricingBreakdown = {
 };
 
 export type BookingItem = {
+  hours?: number | null;
   id: string;
   productId: string;
   quantity: number;
@@ -141,6 +147,8 @@ export type Customer = {
 };
 
 export type Booking = {
+  isTest?: boolean;
+  collectedMinor?: number;
   id: string;
   tenantId: string;
   bookingNo: string;
@@ -192,6 +200,10 @@ export type StorefrontBootstrap = {
     primaryDomain: string | null;
   };
   store: {
+    visibility?: string;
+    preview?: boolean;
+    agreement?: string;
+    design?: import("./design").Design;
     id: string;
     name: string;
     tagline: string | null;

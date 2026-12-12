@@ -38,7 +38,7 @@ export async function GET(request: Request) {
   return new NextResponse(await response.text(), {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="rentora-bookings.ics"',
+      "Content-Disposition": 'attachment; filename="alarent-bookings.ics"',
       "Cache-Control": "no-store",
     },
   });

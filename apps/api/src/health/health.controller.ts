@@ -1,9 +1,26 @@
-import { Controller, Get } from "@nestjs/common";
+import { Controller, Get, Query, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 
 @Controller("health")
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
+
+  @Get("domain")
+  async authorizeDomain(@Query("domain") domain?: string) {
+    if (
+      !domain ||
+      !(await this.prisma.customDomain.findFirst({
+        where: {
+          hostname: domain.toLowerCase(),
+          verified: true,
+          tenant: { isSuspended: false },
+        },
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException();
+    return { ok: true };
+  }
 
   @Get()
   async check() {

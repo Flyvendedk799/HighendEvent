@@ -10,6 +10,10 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  ValidateNested,
   IsBoolean,
   IsInt,
   IsObject,
@@ -20,6 +24,9 @@ import {
 } from "class-validator";
 import { Type } from "class-transformer";
 import { CatalogService } from "./catalog.service";
+import { OptionalJwtAuthGuard } from "../auth/optional-jwt-auth.guard";
+import { CurrentUser } from "../auth/current-user.decorator";
+import type { JwtPayload } from "../auth/password";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { RolesGuard } from "../auth/roles.guard";
 import { Roles } from "../auth/roles.decorator";
@@ -47,6 +54,12 @@ class UpdateCategoryDto {
 }
 
 class ProductDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) hourlyPriceMinor?: number | null;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) weeklyPriceMinor?: number | null;
+  @IsOptional() @IsString() seasonStart?: string | null;
+  @IsOptional() @IsString() seasonEnd?: string | null;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) seasonPriceMinor?: number | null;
+
   @IsString() categoryId!: string;
   @IsString() @MinLength(1) name!: string;
   @IsString() @MinLength(1) slug!: string;
@@ -66,7 +79,22 @@ class ProductDto {
   @IsOptional() @IsBoolean() isActive?: boolean;
 }
 
+class ImportDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => ProductDto)
+  rows!: ProductDto[];
+}
+
 class UpdateProductDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) hourlyPriceMinor?: number | null;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) weeklyPriceMinor?: number | null;
+  @IsOptional() @IsString() seasonStart?: string | null;
+  @IsOptional() @IsString() seasonEnd?: string | null;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) seasonPriceMinor?: number | null;
+
   @IsOptional() @IsString() categoryId?: string;
   @IsOptional() @IsString() @MinLength(1) name?: string;
   @IsOptional() @IsString() @MinLength(1) slug?: string;
@@ -122,6 +150,7 @@ class UpdateUpsellDto {
 }
 
 class BlackoutDto {
+  @IsOptional() @IsString() unitId?: string;
   @IsString() startDate!: string;
   @IsString() endDate!: string;
   @IsOptional() @IsString() reason?: string;
@@ -140,8 +169,14 @@ export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
   @Get("categories")
-  listCategories(@Query("includeInactive") includeInactive?: string) {
-    return this.catalog.listCategories({ includeInactive: includeInactive === "true" });
+  @UseGuards(OptionalJwtAuthGuard, RolesGuard)
+  listCategories(
+    @CurrentUser() user: JwtPayload | undefined,
+    @Query("includeInactive") includeInactive?: string,
+  ) {
+    return this.catalog.listCategories({
+      includeInactive: user?.role === "staff" && includeInactive === "true",
+    });
   }
 
   @Post("categories")
@@ -173,12 +208,13 @@ export class CatalogController {
   }
 
   @Get("products")
-  listProducts(@Query() query: ProductQueryDto) {
+  @UseGuards(OptionalJwtAuthGuard, RolesGuard)
+  listProducts(@CurrentUser() user: JwtPayload | undefined, @Query() query: ProductQueryDto) {
     return this.catalog.listProducts({
       q: query.q,
       categoryId: query.categoryId,
       categorySlug: query.categorySlug,
-      includeInactive: query.includeInactive === "true",
+      includeInactive: user?.role === "staff" && query.includeInactive === "true",
     });
   }
 
@@ -188,8 +224,17 @@ export class CatalogController {
   }
 
   @Get("products/:id")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("staff", "platform")
   getProduct(@Param("id") id: string) {
     return this.catalog.getProduct(id);
+  }
+
+  @Post("import")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("staff")
+  importRows(@Body() input: ImportDto) {
+    return this.catalog.importRows(input.rows);
   }
 
   @Post("products")
@@ -307,10 +352,7 @@ export class CatalogController {
   @Delete("products/:productId/blackouts/:blackoutId")
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("staff", "platform")
-  deleteBlackout(
-    @Param("productId") productId: string,
-    @Param("blackoutId") blackoutId: string,
-  ) {
+  deleteBlackout(@Param("productId") productId: string, @Param("blackoutId") blackoutId: string) {
     return this.catalog.deleteBlackout(productId, blackoutId);
   }
 }

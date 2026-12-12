@@ -1,3 +1,5 @@
+import { designStyle } from "@/components/shop-sections";
+import { ToastProvider } from "@rentora/ui";
 import type { Metadata } from "next";
 import { StorefrontHeader } from "@/components/storefront-header";
 import { StorefrontFooter } from "@/components/storefront-footer";
@@ -22,6 +24,9 @@ export async function generateMetadata(): Promise<Metadata> {
     icons: store.faviconUrl ? { icon: store.faviconUrl } : undefined,
     openGraph: {
       siteName: store.name,
+      images: [store.design?.sections.find((s) => s.image)?.image || store.logoUrl].filter(
+        (v): v is string => Boolean(v),
+      ),
       title: store.seoTitle ?? store.name,
       description: store.seoDescription ?? store.tagline ?? undefined,
     },
@@ -44,20 +49,39 @@ export default async function StorefrontLayout({ children }: { children: React.R
   ]);
 
   return (
-    <>
+    <ToastProvider>
+      {bootstrap.store.preview && (
+        <div className="bg-signal p-3 text-center text-signal-ink">
+          Store preview · Bookings are tests.{" "}
+          <a className="underline" href="/preview">
+            End preview
+          </a>
+        </div>
+      )}
       <ThemeTokens brandColors={bootstrap.store.brandColors} tokens={bootstrap.theme.tokens} />
-      <div className="alarent-store flex min-h-screen flex-col">
+      <div
+        style={bootstrap.store.design ? designStyle(bootstrap.store.design) : undefined}
+        className="alarent-store flex min-h-screen flex-col"
+      >
         <StorefrontHeader
           storeName={bootstrap.store.name}
           logoUrl={bootstrap.store.logoUrl}
           categories={bootstrap.categories}
-          pages={bootstrap.pages}
+          pages={
+            bootstrap.store.design?.links.length
+              ? bootstrap.store.design.links.flatMap((slug) =>
+                  bootstrap.pages.filter((p) => p.slug === slug),
+                )
+              : bootstrap.pages
+          }
           isLoggedIn={session?.role === "customer"}
           locale={locale}
           locales={locales}
           t={t}
         />
-        <div className="mx-auto w-full max-w-measure flex-1 px-5 py-8 md:px-gutter md:py-10">{children}</div>
+        <div className="mx-auto w-full max-w-measure flex-1 px-5 py-8 md:px-gutter md:py-10">
+          {children}
+        </div>
         <StorefrontFooter
           storeName={bootstrap.store.name}
           tagline={bootstrap.store.tagline}
@@ -67,6 +91,6 @@ export default async function StorefrontLayout({ children }: { children: React.R
           t={t}
         />
       </div>
-    </>
+    </ToastProvider>
   );
 }

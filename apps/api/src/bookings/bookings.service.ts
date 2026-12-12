@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { stripeKey } from "../billing/provider";
 import { BookingSource, DeliveryType, Prisma } from "@prisma/client";
 import {
   assertTransition,
@@ -21,12 +22,16 @@ import { requireTenantId } from "../common/tenant.util";
 import { NotificationsService } from "../notifications/notifications.service";
 
 export type BookingItemInput = {
+  hours?: number;
   productId: string;
   quantity: number;
   upsells?: Array<{ upsellProductId: string; quantity?: number }>;
 };
 
 export type CreateBookingInput = {
+  signedName?: string;
+  signedTerms?: string;
+  isTest?: boolean;
   source: "ONLINE" | "MANUAL";
   customerName: string;
   email: string;
@@ -104,10 +109,41 @@ export class BookingsService {
   }
 
   /** The customer portal: a customer may only ever read their own bookings. */
+  async cancelOwn(id: string, customerId: string) {
+    const tenantId = requireTenantId();
+    const result = await this.prisma.booking.updateMany({
+      where: {
+        id,
+        tenantId,
+        customerId,
+        statusKey: "pending",
+        isDeleted: false,
+        collectedMinor: 0,
+        stripePaymentIntentId: null,
+        startDate: { gt: new Date() },
+        OR: [{ stripeSessionId: null }, { stripeSessionId: { startsWith: "cs_stub_" } }],
+      },
+      data: { statusKey: "cancelled" },
+    });
+    if (!result.count) throw new BadRequestException("Contact the store to cancel this booking");
+    void this.notifications.sendBookingEmail(id, "booking_cancelled");
+    return { ok: true };
+  }
+
   async getForCustomer(id: string, customerId: string) {
     const tenantId = requireTenantId();
     const booking = await this.prisma.booking.findFirst({
-      where: { id, tenantId, customerId, isDeleted: false },
+      where: { id, tenantId, customerId, isDeleted: false, isTest: false },
+      omit: {
+        internalNotes: true,
+        iban: true,
+        bankLocalRef: true,
+        stripeSessionId: true,
+        stripePaymentIntentId: true,
+        remainingSessionId: true,
+        remainingPaymentIntentId: true,
+        remindersSent: true,
+      },
       include: this.bookingInclude(),
     });
     if (!booking) throw new NotFoundException("Booking not found");
@@ -117,16 +153,42 @@ export class BookingsService {
   async listForCustomer(customerId: string) {
     const tenantId = requireTenantId();
     return this.prisma.booking.findMany({
-      where: { tenantId, customerId, isDeleted: false },
+      where: { tenantId, customerId, isDeleted: false, isTest: false },
+      omit: {
+        internalNotes: true,
+        iban: true,
+        bankLocalRef: true,
+        stripeSessionId: true,
+        stripePaymentIntentId: true,
+        remainingSessionId: true,
+        remainingPaymentIntentId: true,
+        remindersSent: true,
+      },
       include: this.bookingInclude(),
       orderBy: { startDate: "desc" },
     });
   }
 
-  async create(input: CreateBookingInput) {
+  // Every inventory writer takes the same tenant row lock before re-reading capacity.
+  private async reserve<T>(work: (tx: Prisma.TransactionClient) => Promise<T>) {
+    const id = requireTenantId();
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${id} FOR UPDATE`;
+        return work(tx);
+      },
+      { timeout: 20000 },
+    );
+  }
+
+  create(input: CreateBookingInput) {
+    return this.reserve((tx) => this.createLocked(tx, input));
+  }
+
+  private async createLocked(tx: Prisma.TransactionClient, input: CreateBookingInput) {
     const tenantId = requireTenantId();
 
-    const store = await this.prisma.store.findFirst({ where: { tenantId } });
+    const store = await tx.store.findFirst({ where: { tenantId } });
     if (!store) throw new NotFoundException("Store not found");
     if (!input.items?.length) throw new BadRequestException("At least one item required");
 
@@ -134,7 +196,23 @@ export class BookingsService {
       throw new BadRequestException("endDate must be on or after startDate");
     }
 
-    const priced = await this.priceItems(tenantId, input);
+    if (new Set(input.items.map((item) => item.productId)).size !== input.items.length) {
+      throw new BadRequestException("Combine repeated products into a single line");
+    }
+    if (
+      input.customerId &&
+      !(await tx.customer.findFirst({ where: { id: input.customerId, tenantId } }))
+    ) {
+      throw new NotFoundException("Customer not found");
+    }
+    if (
+      input.source === "ONLINE" &&
+      store.agreement &&
+      (!input.signedName?.trim() || store.agreement !== input.signedTerms)
+    ) {
+      throw new BadRequestException("Review and sign the current rental agreement");
+    }
+    const priced = await this.priceItems(tx, tenantId, input);
 
     const pricing = calculateBookingPricing({
       items: priced.pricingItems,
@@ -154,14 +232,20 @@ export class BookingsService {
 
     const totalMinor = pricing.totalMinor + upsellTotalMinor;
     const upfrontMinor =
-      store.paymentModel === "DEPOSIT_REMAINDER"
-        ? pricing.upfrontMinor
-        : totalMinor;
+      store.paymentModel === "DEPOSIT_REMAINDER" ? pricing.upfrontMinor : totalMinor;
 
-    return this.prisma.booking.create({
+    const booking = await tx.booking.create({
       data: {
         tenantId,
-        bookingNo: await this.nextBookingNo(tenantId),
+        isTest: input.isTest ?? false,
+        ...(input.source === "ONLINE" && store.agreement
+          ? {
+              signedName: input.signedName?.trim(),
+              signedAt: new Date(),
+              signedTerms: store.agreement,
+            }
+          : {}),
+        bookingNo: await this.nextBookingNo(tx, tenantId),
         customerId: input.customerId,
         source: input.source === "MANUAL" ? BookingSource.MANUAL : BookingSource.ONLINE,
         customerName: input.customerName,
@@ -184,7 +268,10 @@ export class BookingsService {
         couponCode: input.couponCode,
         totalMinor,
         upfrontMinor,
-        remainingMinor: Math.max(0, totalMinor - upfrontMinor),
+        remainingMinor:
+          !stripeKey() || input.source !== "ONLINE"
+            ? totalMinor
+            : Math.max(0, totalMinor - upfrontMinor),
         statusKey: "pending",
         deliveryType: input.deliveryType ?? DeliveryType.PICKUP,
         notes: input.notes,
@@ -192,6 +279,7 @@ export class BookingsService {
         items: {
           create: priced.itemRows.map((row) => ({
             productId: row.productId,
+            hours: row.hours,
             quantity: row.quantity,
             unitPriceMinor: row.unitPriceMinor,
             nameSnapshot: row.nameSnapshot,
@@ -210,6 +298,19 @@ export class BookingsService {
       },
       include: this.bookingInclude(),
     });
+    if (!booking.isTest) {
+      await tx.billingEvent.create({
+        data: {
+          tenantId,
+          bookingId: booking.id,
+          kind: "invoice",
+          reference: "INV-" + booking.bookingNo,
+          amountMinor: booking.totalMinor,
+          currency: booking.currency,
+        },
+      });
+    }
+    return booking;
   }
 
   async transition(id: string, toStatus: string) {
@@ -218,16 +319,35 @@ export class BookingsService {
 
     assertTransition(booking.statusKey, toStatus, definitions);
 
-    const updated = await this.prisma.booking.update({
-      where: { id },
-      data: {
-        statusKey: toStatus,
-        // Marking a booking fully paid settles the outstanding balance.
-        ...(toStatus === "fully_paid"
-          ? { upfrontMinor: booking.totalMinor, remainingMinor: 0 }
-          : {}),
-      },
-      include: this.bookingInclude(),
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const tenantId = booking.tenantId;
+      await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${tenantId} FOR UPDATE`;
+      const current = await tx.booking.findFirst({
+        where: { id, tenantId, isDeleted: false, statusKey: booking.statusKey },
+      });
+      if (!current) throw new ConflictException("Reload the booking to see its current status");
+      if (
+        !current.isTest &&
+        !stripeKey() &&
+        ((toStatus === "fully_paid" && current.remainingMinor > 0) ||
+          (toStatus === "deposit_paid" && current.collectedMinor <= current.refundedMinor))
+      ) {
+        throw new BadRequestException("Record the offline payment on the invoice first");
+      }
+      if (
+        toStatus === "deposit_refunded" &&
+        current.depositMinor > 0 &&
+        !current.depositRefunded &&
+        !current.isTest
+      )
+        throw new BadRequestException("Record the deposit release on the invoice first");
+      if (["returned_good", "returned_damaged", "cancelled", "completed"].includes(toStatus))
+        await tx.productUnit.updateMany({ where: { bookingId: id }, data: { bookingId: null } });
+      return tx.booking.update({
+        where: { id },
+        data: { statusKey: toStatus },
+        include: this.bookingInclude(),
+      });
     });
 
     // The customer hears about it. Queue failures never fail the transition.
@@ -246,7 +366,8 @@ export class BookingsService {
     const booking = await this.get(id);
     const definitions = await this.statusDefinitions();
     return definitions.filter(
-      (def) => def.key !== booking.statusKey && canTransition(booking.statusKey, def.key, definitions),
+      (def) =>
+        def.key !== booking.statusKey && canTransition(booking.statusKey, def.key, definitions),
     );
   }
 
@@ -263,22 +384,38 @@ export class BookingsService {
     id: string,
     data: { returnCondition?: string; damageFeeMinor?: number; internalNotes?: string },
   ) {
-    const booking = await this.get(id);
-    const damageFeeMinor = data.damageFeeMinor ?? booking.damageFeeMinor;
-
-    return this.prisma.booking.update({
-      where: { id },
-      data: {
-        returnCondition: data.returnCondition,
-        damageFeeMinor,
-        internalNotes: data.internalNotes ?? booking.internalNotes,
-        // A damage fee is owed on top of whatever was already settled.
-        remainingMinor: Math.max(
-          0,
-          booking.totalMinor + damageFeeMinor - (booking.totalMinor - booking.remainingMinor),
-        ),
-      },
-      include: this.bookingInclude(),
+    return this.reserve(async (tx) => {
+      const booking = await tx.booking.findFirst({
+        where: { id, tenantId: requireTenantId(), isDeleted: false },
+      });
+      if (!booking) throw new NotFoundException();
+      const damageFeeMinor = data.damageFeeMinor ?? booking.damageFeeMinor;
+      const change = damageFeeMinor - booking.damageFeeMinor;
+      if (change && !booking.isTest)
+        await tx.billingEvent.create({
+          data: {
+            bookingId: id,
+            tenantId: booking.tenantId,
+            kind: change > 0 ? "damage" : "damage_reversal",
+            currency: booking.currency,
+            amountMinor: Math.abs(change),
+            reference: "DMG-" + id + "-" + Date.now(),
+          },
+        });
+      return tx.booking.update({
+        where: { id },
+        data: {
+          returnCondition: data.returnCondition,
+          damageFeeMinor,
+          internalNotes: data.internalNotes ?? booking.internalNotes,
+          // A damage fee is owed on top of whatever was already settled.
+          remainingMinor: Math.max(
+            0,
+            booking.remainingMinor + damageFeeMinor - booking.damageFeeMinor,
+          ),
+        },
+        include: this.bookingInclude(),
+      });
     });
   }
 
@@ -287,8 +424,24 @@ export class BookingsService {
    * otherwise a booking would always collide with its own occupancy.
    */
   async reschedule(id: string, startDate: string, endDate: string) {
+    return this.reserve((tx) => this.reallocate(tx, id, startDate, endDate));
+  }
+
+  private async reallocate(
+    tx: Prisma.TransactionClient,
+    id: string,
+    startDate?: string,
+    endDate?: string,
+  ) {
     const tenantId = requireTenantId();
-    const booking = await this.get(id);
+    const booking = await tx.booking.findFirst({
+      where: { id, tenantId },
+      include: this.bookingInclude(),
+    });
+    if (!booking) throw new NotFoundException("Booking not found");
+    const restore = !startDate && !endDate;
+    startDate ??= booking.startDate.toISOString().slice(0, 10);
+    endDate ??= booking.endDate.toISOString().slice(0, 10);
 
     if (endDate < startDate) {
       throw new BadRequestException("endDate must be on or after startDate");
@@ -296,9 +449,12 @@ export class BookingsService {
 
     for (const item of booking.items) {
       const { product, bookings, blackouts } = await this.loadAvailability(
+        tx,
         tenantId,
         item.productId,
       );
+      if (item.hours && startDate !== endDate)
+        throw new BadRequestException("Hourly pricing requires one date");
       const available = availableQuantity({
         product,
         startDate,
@@ -318,14 +474,20 @@ export class BookingsService {
         });
         throw new ConflictException(
           `${item.nameSnapshot}: only ${available} available on those dates` +
-            (conflicts.length ? ` (conflicts with ${conflicts.map((c) => c.bookingNo).join(", ")})` : ""),
+            (conflicts.length
+              ? ` (conflicts with ${conflicts.map((c) => c.bookingNo).join(", ")})`
+              : ""),
         );
       }
     }
 
-    return this.prisma.booking.update({
+    return tx.booking.update({
       where: { id },
-      data: { startDate: new Date(startDate), endDate: new Date(endDate) },
+      data: {
+        ...(restore ? { isDeleted: false, deletedAt: null, deletionReason: null } : {}),
+        startDate: new Date(startDate),
+        endDate: new Date(endDate),
+      },
       include: this.bookingInclude(),
     });
   }
@@ -338,13 +500,8 @@ export class BookingsService {
     });
   }
 
-  async restore(id: string) {
-    await this.get(id);
-    return this.prisma.booking.update({
-      where: { id },
-      data: { isDeleted: false, deletedAt: null, deletionReason: null },
-      include: this.bookingInclude(),
-    });
+  restore(id: string) {
+    return this.reserve((tx) => this.reallocate(tx, id));
   }
 
   /** ICS feed for staff calendars (Outlook/Google). Tenant-scoped. */
@@ -353,7 +510,7 @@ export class BookingsService {
     const lines = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//Rentora//Bookings//EN",
+      "PRODID:-//alarent//Bookings//EN",
       "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH",
     ];
@@ -403,7 +560,7 @@ export class BookingsService {
           upsells: { include: { upsellProduct: true } },
         },
       },
-      customer: true,
+      customer: { omit: { passwordHash: true, verifyToken: true, verifyTokenExpiresAt: true } },
     };
   }
 
@@ -463,12 +620,17 @@ export class BookingsService {
     });
   }
 
-  private async priceItems(tenantId: string, input: CreateBookingInput) {
+  private async priceItems(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    input: CreateBookingInput,
+  ) {
     const pricingItems = [];
     // Annotated because the rows are mutated after the fact (the effective per-day rate is
     // written back from the pricing engine), which defeats inference from the first push.
     const itemRows: Array<{
       productId: string;
+      hours?: number;
       quantity: number;
       unitPriceMinor: number;
       nameSnapshot: string;
@@ -476,12 +638,14 @@ export class BookingsService {
     const upsellLines = [];
 
     for (const item of input.items) {
-      const product = await this.prisma.product.findFirst({
+      const product = await tx.product.findFirst({
         where: { id: item.productId, tenantId, isActive: true },
       });
       if (!product) throw new NotFoundException(`Product ${item.productId} not found`);
 
       const days = rentalDays(input.startDate, input.endDate);
+      if (item.hours && (!product.hourlyPriceMinor || days !== 1))
+        throw new BadRequestException("Hourly pricing requires one date");
       if (days < product.minRentalDays) {
         throw new BadRequestException(
           `${product.name} has a minimum rental of ${product.minRentalDays} day(s)`,
@@ -493,8 +657,11 @@ export class BookingsService {
         );
       }
 
-      const { product: availabilityProduct, bookings, blackouts } =
-        await this.loadAvailability(tenantId, product.id);
+      const {
+        product: availabilityProduct,
+        bookings,
+        blackouts,
+      } = await this.loadAvailability(tx, tenantId, product.id);
 
       const available = availableQuantity({
         product: availabilityProduct,
@@ -517,18 +684,26 @@ export class BookingsService {
           id: product.id,
           name: product.name,
           dailyPriceMinor: product.dailyPriceMinor,
+          hourlyPriceMinor: product.hourlyPriceMinor,
+          weeklyPriceMinor: product.weeklyPriceMinor,
+          seasonStart: product.seasonStart,
+          seasonEnd: product.seasonEnd,
+          seasonPriceMinor: product.seasonPriceMinor,
+
           weekendPriceMinor: product.weekendPriceMinor,
           weekendPackageMinor: product.weekendPackageMinor,
           depositMinor: product.depositMinor,
           currency: product.currency,
           isActive: product.isActive,
         },
+        hours: item.hours,
         quantity: item.quantity,
         startDate: input.startDate,
         endDate: input.endDate,
       });
 
       itemRows.push({
+        hours: item.hours,
         productId: product.id,
         quantity: item.quantity,
         // Filled in below from the priced line, so the snapshot matches what was charged.
@@ -537,7 +712,7 @@ export class BookingsService {
       });
 
       for (const upsell of item.upsells ?? []) {
-        const row = await this.prisma.upsellProduct.findFirst({
+        const row = await tx.upsellProduct.findFirst({
           where: { id: upsell.upsellProductId, tenantId, isActive: true },
         });
         if (!row) throw new NotFoundException(`Add-on ${upsell.upsellProductId} not found`);
@@ -565,17 +740,21 @@ export class BookingsService {
     return { pricingItems, itemRows, upsellLines };
   }
 
-  private async loadAvailability(tenantId: string, productId: string) {
-    const product = await this.prisma.product.findFirstOrThrow({
+  private async loadAvailability(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    productId: string,
+  ) {
+    const product = await tx.product.findFirstOrThrow({
       where: { id: productId, tenantId },
     });
 
     const [bookingItems, blackouts] = await Promise.all([
-      this.prisma.bookingItem.findMany({
-        where: { productId, booking: { tenantId, isDeleted: false } },
+      tx.bookingItem.findMany({
+        where: { productId, booking: { tenantId, isDeleted: false, isTest: false } },
         include: { booking: true },
       }),
-      this.prisma.blackoutDate.findMany({ where: { productId } }),
+      tx.blackoutDate.findMany({ where: { productId } }),
     ]);
 
     return {
@@ -597,6 +776,7 @@ export class BookingsService {
         isDeleted: item.booking.isDeleted,
       })),
       blackouts: blackouts.map((b) => ({
+        unitId: b.unitId,
         productId,
         startDate: b.startDate,
         endDate: b.endDate,
@@ -605,10 +785,10 @@ export class BookingsService {
   }
 
   /** Retries on the (tenantId, bookingNo) unique constraint rather than trusting randomness. */
-  private async nextBookingNo(tenantId: string): Promise<string> {
+  private async nextBookingNo(tx: Prisma.TransactionClient, tenantId: string): Promise<string> {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       const candidate = generateBookingNo("RNT");
-      const clash = await this.prisma.booking.findUnique({
+      const clash = await tx.booking.findUnique({
         where: { tenantId_bookingNo: { tenantId, bookingNo: candidate } },
       });
       if (!clash) return candidate;
@@ -627,7 +807,10 @@ function toIcsDate(value: Date | string): string {
 }
 
 function toIcsDateTime(value: Date): string {
-  return value.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  return value
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
 }
 
 function addOneDay(value: Date | string): Date {

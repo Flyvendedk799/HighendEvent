@@ -20,7 +20,6 @@ export class BillingService {
       customDomains: plan.customDomains,
       apiAccess: plan.apiAccess,
       applicationFeeBps: plan.applicationFeeBps,
-      stripePriceId: process.env[plan.envPrice] ?? null,
     }));
   }
 
@@ -32,6 +31,12 @@ export class BillingService {
     return {
       plan: tenant.plan,
       limits: planLimits(tenant.plan),
+      requestedPlan: tenant.requestedPlan,
+      trialEndsAt: tenant.trialEndsAt,
+      state:
+        tenant.billingState === "trial" && tenant.trialEndsAt && tenant.trialEndsAt < new Date()
+          ? "expired"
+          : tenant.billingState,
       stripeCustomerId: tenant.stripeCustomerId,
       stripeSubscriptionId: tenant.stripeSubscriptionId,
       connectOnboarded: tenant.connectOnboarded,
@@ -56,7 +61,7 @@ export class BillingService {
 
     return {
       plan: tenant.plan,
-      limits,
+      limits: { ...limits, applicationFeeBps: tenant.applicationFeeBps },
       usage: { products, staff, domains },
       atProductLimit: limits.maxProducts !== null && products >= limits.maxProducts,
       atStaffLimit: limits.maxStaff !== null && staff >= limits.maxStaff,
@@ -108,103 +113,16 @@ export class BillingService {
     return Boolean(planLimits(tenant.plan)[feature]);
   }
 
-  async createSubscriptionStub(input: { plan: PlanTier; tenantId?: string }) {
-    const tid = input.tenantId ?? requireTenantId();
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: tid } });
-    if (!tenant) throw new NotFoundException("Tenant not found");
-
-    const limits = planLimits(input.plan);
-    const stripeKey = process.env.STRIPE_SECRET_KEY;
-    const priceId = process.env[limits.envPrice];
-
-    if (!stripeKey || stripeKey.startsWith("sk_test_xxx") || !priceId) {
-      const stubSubId = `sub_stub_${tid.slice(0, 8)}_${input.plan.toLowerCase()}`;
-      const stubCustId = tenant.stripeCustomerId ?? `cus_stub_${tid.slice(0, 8)}`;
-      const updated = await this.prisma.tenant.update({
-        where: { id: tid },
-        data: {
-          plan: input.plan,
-          stripeCustomerId: stubCustId,
-          stripeSubscriptionId: stubSubId,
-          applicationFeeBps: limits.applicationFeeBps,
-        },
-      });
-      return {
-        stub: true,
-        subscriptionId: stubSubId,
-        customerId: stubCustId,
-        plan: updated.plan,
-        message:
-          "Plan changed without billing: Stripe is not configured on this deployment.",
-      };
-    }
-
-    let customerId = tenant.stripeCustomerId;
-    if (!customerId) {
-      const custRes = await fetch("https://api.stripe.com/v1/customers", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${stripeKey}`,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({ "metadata[tenantId]": tid, name: tenant.name }),
-      });
-      const cust = (await custRes.json()) as { id: string };
-      customerId = cust.id;
-    }
-
-    const subRes = await fetch("https://api.stripe.com/v1/subscriptions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${stripeKey}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({
-        customer: customerId,
-        "items[0][price]": priceId,
-        "metadata[tenantId]": tid,
-      }),
-    });
-    const sub = (await subRes.json()) as { id: string };
-
-    await this.prisma.tenant.update({
-      where: { id: tid },
-      data: {
-        plan: input.plan,
-        stripeCustomerId: customerId,
-        stripeSubscriptionId: sub.id,
-        applicationFeeBps: limits.applicationFeeBps,
-      },
-    });
-
-    return { stub: false, subscriptionId: sub.id, customerId, plan: input.plan };
-  }
-
-  async cancelSubscriptionStub(tenantId?: string) {
-    const tid = tenantId ?? requireTenantId();
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: tid } });
-    if (!tenant) throw new NotFoundException("Tenant not found");
-
-    const stripeKey = process.env.STRIPE_SECRET_KEY;
-    if (
-      stripeKey &&
-      !stripeKey.startsWith("sk_test_xxx") &&
-      tenant.stripeSubscriptionId &&
-      !tenant.stripeSubscriptionId.startsWith("sub_stub_")
-    ) {
-      await fetch(`https://api.stripe.com/v1/subscriptions/${tenant.stripeSubscriptionId}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${stripeKey}` },
-      });
-    }
-
+  // Offline checkout records intent. Entitlements change only on operator approval.
+  async requestPlan(plan: PlanTier | null) {
+    const tenantId = requireTenantId();
+    const current = await this.currentSubscription();
+    if (current.stripeSubscriptionId)
+      throw new ForbiddenException("An existing subscription needs operator review");
     return this.prisma.tenant.update({
-      where: { id: tid },
-      data: {
-        stripeSubscriptionId: null,
-        plan: PlanTier.STARTER,
-        applicationFeeBps: planLimits(PlanTier.STARTER).applicationFeeBps,
-      },
+      where: { id: tenantId },
+      data: { requestedPlan: plan === current.plan ? null : plan },
+      select: { plan: true, requestedPlan: true },
     });
   }
 }

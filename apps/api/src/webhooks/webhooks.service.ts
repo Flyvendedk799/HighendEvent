@@ -1,9 +1,5 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { PLANS } from "../billing/plan-limits";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../prisma/prisma.service";
 import { requireTenantId } from "../common/tenant.util";
@@ -129,9 +125,7 @@ export class WebhooksService {
     }
 
     const payload = typeof rawBody === "string" ? rawBody : rawBody.toString("utf8");
-    const expected = createHmac("sha256", secret)
-      .update(`${timestamp}.${payload}`)
-      .digest("hex");
+    const expected = createHmac("sha256", secret).update(`${timestamp}.${payload}`).digest("hex");
 
     const a = Buffer.from(expected, "hex");
     const b = Buffer.from(provided, "hex");
@@ -162,6 +156,56 @@ export class WebhooksService {
     });
     if (existing) {
       return { ok: true, duplicate: true, eventId: event.id };
+    }
+
+    if (
+      [
+        "customer.subscription.created",
+        "customer.subscription.updated",
+        "customer.subscription.deleted",
+        "invoice.payment_failed",
+        "invoice.paid",
+      ].includes(event.type)
+    ) {
+      const obj = event.data?.object ?? {};
+      const invoice = event.type.startsWith("invoice.");
+      const subscription = invoice ? obj.subscription : obj.id;
+      if (typeof subscription !== "string" || typeof obj.customer !== "string")
+        return { ok: true, ignored: true };
+      const customer = obj.customer;
+      return this.prisma.$transaction(async (tx) => {
+        const tenant = await tx.tenant.findFirst({
+          where: { stripeCustomerId: customer, stripeSubscriptionId: subscription },
+        });
+        if (!tenant) return { ok: true, ignored: true };
+        const inserted = await tx.processedWebhook.createMany({
+          data: [{ provider: "stripe", eventId: event.id }],
+          skipDuplicates: true,
+        });
+        if (!inserted.count) return { ok: true, duplicate: true, eventId: event.id };
+        const state =
+          event.type === "customer.subscription.deleted"
+            ? "cancelled"
+            : invoice
+              ? event.type === "invoice.paid"
+                ? "active"
+                : "past_due"
+              : String(obj.status);
+        const items = obj.items as { data?: { price?: { id?: string } }[] } | undefined;
+        const price = items?.data?.[0]?.price?.id;
+        const plan = price && PLANS.find((p) => process.env[p.envPrice] === price);
+        await tx.tenant.update({
+          where: { id: tenant.id },
+          data: {
+            billingState: state,
+            ...(plan && state === "active"
+              ? { plan: plan.tier, applicationFeeBps: plan.applicationFeeBps, requestedPlan: null }
+              : {}),
+            ...(state === "cancelled" ? { stripeSubscriptionId: null } : {}),
+          },
+        });
+        return { ok: true, duplicate: false, eventId: event.id };
+      });
     }
 
     await this.prisma.processedWebhook.create({
@@ -212,8 +256,7 @@ export class WebhooksService {
       return;
     }
 
-    const isRemainder =
-      metadata.kind === "remainder" || booking.remainingSessionId === sessionId;
+    const isRemainder = metadata.kind === "remainder" || booking.remainingSessionId === sessionId;
 
     const paymentIntentId =
       typeof object.payment_intent === "string"

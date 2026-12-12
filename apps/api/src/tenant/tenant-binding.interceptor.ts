@@ -1,6 +1,12 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from "@nestjs/common";
+import {
+  ForbiddenException,
+  CallHandler,
+  ExecutionContext,
+  Injectable,
+  NestInterceptor,
+} from "@nestjs/common";
 import type { Observable } from "rxjs";
-import { bindTenantFromToken } from "./tenant.context";
+import { bindTenantFromToken, tryGetTenantContext } from "./tenant.context";
 import type { JwtPayload } from "../auth/password";
 
 /**
@@ -17,6 +23,9 @@ export class TenantBindingInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest<{ user?: JwtPayload }>();
     const user = request.user;
     if (user?.tenantId) {
+      const tenant = tryGetTenantContext();
+      if (tenant && tenant.tenantId !== user.tenantId)
+        throw new ForbiddenException("Tenant mismatch");
       bindTenantFromToken(user.tenantId, user.tenantSlug);
     }
     return next.handle();

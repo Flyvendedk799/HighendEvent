@@ -68,8 +68,9 @@ export default async function BookingDetailPage({
   const upsellTotal = booking.items.reduce(
     (sum, item) =>
       sum +
-      ((item as { upsells?: Array<{ unitPriceMinor: number; quantity: number }> }).upsells ?? [])
-        .reduce((inner, link) => inner + link.unitPriceMinor * link.quantity, 0),
+      (
+        (item as { upsells?: Array<{ unitPriceMinor: number; quantity: number }> }).upsells ?? []
+      ).reduce((inner, link) => inner + link.unitPriceMinor * link.quantity, 0),
     0,
   );
 
@@ -106,11 +107,14 @@ export default async function BookingDetailPage({
 
       {booking.isDeleted ? (
         <Banner tone="warning" title="This booking is deleted" className="mb-6">
-          It no longer holds stock and is hidden from the default list. You can restore it from
-          the actions menu.
+          It no longer holds stock and is hidden from the default list. You can restore it from the
+          actions menu.
         </Banner>
       ) : null}
 
+      <a className="mb-5 inline-block text-signal" href={`/admin/documents/${booking.id}`}>
+        Invoice, payments & signed agreement →
+      </a>
       <DetailLayout
         aside={
           <>
@@ -163,10 +167,7 @@ export default async function BookingDetailPage({
                         {
                           label: "Deposit",
                           value: (
-                            <Money
-                              amountMinor={booking.depositMinor}
-                              currency={booking.currency}
-                            />
+                            <Money amountMinor={booking.depositMinor} currency={booking.currency} />
                           ),
                         },
                       ]
@@ -197,10 +198,7 @@ export default async function BookingDetailPage({
                     value:
                       booking.remainingMinor > 0 ? (
                         <span className="text-warn">
-                          <Money
-                            amountMinor={booking.remainingMinor}
-                            currency={booking.currency}
-                          />
+                          <Money amountMinor={booking.remainingMinor} currency={booking.currency} />
                         </span>
                       ) : (
                         <span className="text-paper-mute">Settled</span>
@@ -292,14 +290,16 @@ export default async function BookingDetailPage({
               <TBody>
                 {booking.items.map((item) => {
                   const upsells =
-                    (item as {
-                      upsells?: Array<{
-                        id: string;
-                        nameSnapshot: string;
-                        quantity: number;
-                        unitPriceMinor: number;
-                      }>;
-                    }).upsells ?? [];
+                    (
+                      item as {
+                        upsells?: Array<{
+                          id: string;
+                          nameSnapshot: string;
+                          quantity: number;
+                          unitPriceMinor: number;
+                        }>;
+                      }
+                    ).upsells ?? [];
 
                   return (
                     <Tr key={item.id}>

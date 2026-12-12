@@ -41,7 +41,7 @@ export const getBootstrap = cache(async (): Promise<StorefrontBootstrap | null> 
   try {
     return await serverGet<StorefrontBootstrap>("/storefront/bootstrap", {
       anonymous: true,
-      next: { revalidate: 30, tags: ["storefront-bootstrap"] },
+      cache: "no-store",
     });
   } catch (err) {
     if (isApiError(err) && (err.status === 404 || err.status === 400)) return null;
@@ -50,11 +50,7 @@ export const getBootstrap = cache(async (): Promise<StorefrontBootstrap | null> 
 });
 
 /** Formats minor units in the store currency and locale. */
-export function formatMoney(
-  amountMinor: number,
-  currency: string,
-  locale = "en",
-): string {
+export function formatMoney(amountMinor: number, currency: string, locale = "en"): string {
   return new Intl.NumberFormat(locale === "da" ? "da-DK" : "en-US", {
     style: "currency",
     currency,

@@ -222,7 +222,10 @@ export default async function AdminBookingsPage({
                     </span>
                   </Td>
                   <Td>
-                    <span className="block truncate">{booking.customerName}</span>
+                    <span className="block truncate">
+                      {booking.isTest ? "TEST · " : ""}
+                      {booking.customerName}
+                    </span>
                     <span className="block truncate font-mono text-[11px] text-paper-faint">
                       {booking.email}
                     </span>
@@ -241,10 +244,7 @@ export default async function AdminBookingsPage({
                   <Td numeric>
                     {booking.remainingMinor > 0 ? (
                       <span className="font-medium text-warn">
-                        <Money
-                          amountMinor={booking.remainingMinor}
-                          currency={booking.currency}
-                        />
+                        <Money amountMinor={booking.remainingMinor} currency={booking.currency} />
                       </span>
                     ) : (
                       <span className="text-paper-mute">—</span>
@@ -263,12 +263,8 @@ export default async function AdminBookingsPage({
           page={page}
           pageSize={PAGE_SIZE}
           total={result.total}
-          buildHref={hrefForPage}
-          renderLink={({ href, className, children }) => (
-            <Link href={href} className={className}>
-              {children}
-            </Link>
-          )}
+          previousHref={hrefForPage(Math.max(1, page - 1))}
+          nextHref={hrefForPage(page + 1)}
         />
       </TableContainer>
     </Page>

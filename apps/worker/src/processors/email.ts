@@ -9,6 +9,11 @@ import { sendEmail, type SendResult } from "../email/provider.js";
  * confirmation because a template row is missing would be worse than sending a plain one.
  */
 const FALLBACK_TEMPLATES: Record<string, { subject: string; bodyHtml: string }> = {
+  booking_received: {
+    subject: "Rental request {{bookingNo}} received",
+    bodyHtml:
+      "<p>Hi {{customerName}},</p><p>{{storeName}} received your rental request for {{startDate}} to {{endDate}}. Total {{total}}.</p><p>No payment was taken. Please arrange payment and handover directly with the store.</p>",
+  },
   booking_confirmation: {
     subject: "Your booking {{bookingNo}} is confirmed",
     bodyHtml:
@@ -30,12 +35,12 @@ const FALLBACK_TEMPLATES: Record<string, { subject: string; bodyHtml: string }> 
   customer_welcome: {
     subject: "Welcome to {{storeName}}",
     bodyHtml:
-      "<p>Hi {{customerName}},</p><p>Your {{storeName}} account is ready — you can review your bookings and details any time.</p><p><a href=\"{{accountUrl}}\">Go to your account</a></p>",
+      '<p>Hi {{customerName}},</p><p>Your {{storeName}} account is ready — you can review your bookings and details any time.</p><p><a href="{{accountUrl}}">Go to your account</a></p>',
   },
   customer_verify: {
     subject: "Confirm your email for {{storeName}}",
     bodyHtml:
-      "<p>Hi {{customerName}},</p><p>Confirm this address to finish setting up your {{storeName}} account.</p><p><a href=\"{{verifyUrl}}\">Confirm my email</a></p><p>The link is good for {{expiresHours}} hours. If you did not sign up, you can ignore this.</p>",
+      '<p>Hi {{customerName}},</p><p>Confirm this address to finish setting up your {{storeName}} account.</p><p><a href="{{verifyUrl}}">Confirm my email</a></p><p>The link is good for {{expiresHours}} hours. If you did not sign up, you can ignore this.</p>',
   },
   staff_invite: {
     subject: "You have been invited to {{storeName}}",
@@ -45,7 +50,7 @@ const FALLBACK_TEMPLATES: Record<string, { subject: string; bodyHtml: string }> 
 
 async function loadBrand(tenantId?: string) {
   if (!tenantId) {
-    return { storeName: "Rentora", primaryColor: "#0F766E", logoUrl: null, supportEmail: null };
+    return { storeName: "alarent", primaryColor: "#0F766E", logoUrl: null, supportEmail: null };
   }
 
   const store = await prisma.store.findFirst({
@@ -61,7 +66,7 @@ async function loadBrand(tenantId?: string) {
   const colors = (store?.brandColors ?? {}) as Record<string, string>;
 
   return {
-    storeName: store?.name ?? "Rentora",
+    storeName: store?.name ?? "alarent",
     primaryColor: colors.primary ?? "#0F766E",
     logoUrl: store?.logoUrl ?? null,
     supportEmail: store?.supportEmail ?? null,

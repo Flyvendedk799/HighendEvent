@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { requireTenantId } from "../common/tenant.util";
@@ -33,7 +34,13 @@ export class GdprService {
 
     return {
       exportedAt: new Date().toISOString(),
-      customer,
+      customer: {
+        ...customer,
+        passwordHash: undefined,
+        verifyToken: undefined,
+        verifyTokenExpiresAt: undefined,
+        bookings: customer.bookings.map((b) => ({ ...b, internalNotes: undefined })),
+      },
       newsletters,
     };
   }
@@ -58,17 +65,29 @@ export class GdprService {
           zipCode: "0000",
           city: "redacted",
           iban: null,
+          signedName: null,
+          signedTerms: null,
+          signedAt: null,
+          notes: null,
+          internalNotes: null,
+          deliveryBreakdown: Prisma.DbNull,
+          returnCondition: null,
+          deletionReason: null,
           bankLocalRef: null,
         },
       });
       await tx.newsletterSubscription.deleteMany({
         where: { tenantId, email: customer.email },
       });
+      await tx.consentLog.updateMany({
+        where: { tenantId, subject: customer.email },
+        data: { subject: "redacted-" + customerId, meta: {} },
+      });
       await tx.customer.delete({ where: { id: customerId } });
       await tx.consentLog.create({
         data: {
           tenantId,
-          subject: customer.email,
+          subject: "redacted-" + customerId,
           kind: "gdpr_delete",
           granted: true,
           meta: { customerId },

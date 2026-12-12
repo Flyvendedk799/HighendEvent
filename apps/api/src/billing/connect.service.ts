@@ -1,3 +1,4 @@
+import { stripeKey as activeStripeKey } from "../billing/provider";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { requireTenantId } from "../common/tenant.util";
@@ -13,7 +14,7 @@ type StripeAccount = {
 /**
  * Stripe Connect Express onboarding.
  *
- * Rentora takes payment on behalf of each tenant using destination charges, so a tenant cannot
+ * alarent takes payment on behalf of each tenant using destination charges, so a tenant cannot
  * accept real money until their Connect account can take charges. The go-live checklist reads
  * `connectOnboarded`, which is only ever set from Stripe's own answer — never from the tenant
  * clicking through the flow.
@@ -23,11 +24,9 @@ export class ConnectService {
   constructor(private readonly prisma: PrismaService) {}
 
   private stripeKey(): string {
-    const key = process.env.STRIPE_SECRET_KEY;
+    const key = activeStripeKey();
     if (!key || key.startsWith("sk_test_xxx")) {
-      throw new BadRequestException(
-        "Stripe is not configured on this deployment. Set STRIPE_SECRET_KEY to connect payouts.",
-      );
+      throw new BadRequestException("Online payments are disabled.");
     }
     return key;
   }
@@ -55,9 +54,7 @@ export class ConnectService {
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
     if (!tenant) throw new NotFoundException("Tenant not found");
 
-    const configured = Boolean(
-      process.env.STRIPE_SECRET_KEY && !process.env.STRIPE_SECRET_KEY.startsWith("sk_test_xxx"),
-    );
+    const configured = Boolean(activeStripeKey());
 
     if (!tenant.stripeConnectAccountId || !configured) {
       return {
@@ -72,13 +69,11 @@ export class ConnectService {
       };
     }
 
-    const account = await this.stripe<StripeAccount>(
-      `accounts/${tenant.stripeConnectAccountId}`,
-    );
+    const account = await this.stripe<StripeAccount>(`accounts/${tenant.stripeConnectAccountId}`);
 
     const connected = Boolean(account.charges_enabled && account.details_submitted);
 
-    // Keep the flag Rentora gates on in step with Stripe.
+    // Keep the flag alarent gates on in step with Stripe.
     if (connected !== tenant.connectOnboarded) {
       await this.prisma.tenant.update({
         where: { id: tenantId },

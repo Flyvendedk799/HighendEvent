@@ -85,7 +85,7 @@ export class NotificationsService implements OnModuleDestroy {
       where: { id: bookingId },
       include: { items: true, tenant: { include: { stores: { take: 1 } } } },
     });
-    if (!booking) return null;
+    if (!booking || booking.isTest) return null;
 
     const store = booking.tenant.stores[0];
     // The language the customer shopped in wins over the store default.

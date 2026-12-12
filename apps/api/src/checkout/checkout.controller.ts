@@ -1,13 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Post, Query, UseGuards } from "@nestjs/common";
 import { DeliveryType } from "@prisma/client";
-import {
-  IsEmail,
-  IsEnum,
-  IsOptional,
-  IsString,
-  IsUrl,
-  MinLength,
-} from "class-validator";
+import { IsEmail, IsEnum, IsOptional, IsString, IsUrl, MinLength } from "class-validator";
 import { CheckoutService } from "./checkout.service";
 import { OptionalJwtAuthGuard } from "../auth/optional-jwt-auth.guard";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
@@ -25,6 +18,8 @@ class DeliveryQuoteDto {
 }
 
 class CheckoutDto {
+  @IsOptional() @IsString() signedName?: string;
+  @IsOptional() @IsString() signedTerms?: string;
   @IsOptional() @IsString() @MinLength(8) sessionId?: string;
   @IsString() @MinLength(1) customerName!: string;
   @IsEmail() email!: string;

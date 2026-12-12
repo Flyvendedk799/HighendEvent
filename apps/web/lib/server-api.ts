@@ -1,5 +1,5 @@
 import "server-only";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { apiFetch, type ApiRequestOptions } from "./api";
 import { getSessionToken } from "./session";
 
@@ -25,9 +25,14 @@ export async function serverApi<T = unknown>(
   // the API, which looks it up in the CustomDomain table.
   const tenantHost = h.get("x-rentora-host");
 
+  const preview = (await cookies()).get("alarent_preview")?.value;
   return apiFetch<T>(path, {
     ...rest,
-    headers: tenantHost ? { "x-tenant-host": tenantHost, ...extraHeaders } : extraHeaders,
+    headers: {
+      ...(tenantHost ? { "x-tenant-host": tenantHost } : {}),
+      ...(preview ? { "x-store-preview": preview } : {}),
+      ...extraHeaders,
+    },
     tenantSlug: tenantSlug === undefined ? h.get("x-tenant-slug") : tenantSlug,
     token: anonymous ? undefined : await getSessionToken(),
   });
@@ -48,7 +53,9 @@ export const serverGet = <T>(path: string, options?: Parameters<typeof serverApi
 export type Paginated<T> = { items: T[]; total: number };
 
 function isPaginated<T>(value: unknown): value is Paginated<T> {
-  return typeof value === "object" && value !== null && Array.isArray((value as Paginated<T>).items);
+  return (
+    typeof value === "object" && value !== null && Array.isArray((value as Paginated<T>).items)
+  );
 }
 
 /**

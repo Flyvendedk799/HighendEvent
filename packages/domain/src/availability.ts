@@ -1,11 +1,4 @@
-import {
-  addDays,
-  datesOverlap,
-  eachDate,
-  toDate,
-  toIsoDate,
-  type DateInput,
-} from "./types.js";
+import { addDays, datesOverlap, eachDate, toDate, toIsoDate, type DateInput } from "./types.js";
 
 export type ProductAvailabilityInput = {
   id: string;
@@ -27,6 +20,7 @@ export type BookingOccupancy = {
 };
 
 export type Blackout = {
+  unitId?: string | null;
   productId: string;
   startDate: DateInput;
   endDate: DateInput;
@@ -54,7 +48,9 @@ export function hasBlackoutOverlap(
 ): boolean {
   return blackouts.some(
     (b) =>
-      b.productId === productId && datesOverlap(b.startDate, b.endDate, startDate, endDate),
+      !b.unitId &&
+      b.productId === productId &&
+      datesOverlap(b.startDate, b.endDate, startDate, endDate),
   );
 }
 
@@ -83,7 +79,17 @@ export function availableQuantity(params: {
     )
     .reduce((sum, b) => sum + b.quantity, 0);
 
-  return Math.max(0, product.stockQty - booked);
+  const offline = new Set(
+    blackouts
+      .filter(
+        (b) =>
+          b.productId === product.id &&
+          b.unitId &&
+          datesOverlap(b.startDate, b.endDate, effectiveStart, effectiveEnd),
+      )
+      .map((b) => b.unitId),
+  );
+  return Math.max(0, product.stockQty - booked - offline.size);
 }
 
 export function isAvailable(params: {

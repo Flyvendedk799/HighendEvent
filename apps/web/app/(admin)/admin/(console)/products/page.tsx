@@ -1,3 +1,4 @@
+import { CsvImport } from "@/components/admin/csv-import";
 import Link from "next/link";
 import {
   Badge,
@@ -67,6 +68,7 @@ export default async function AdminProductsPage({
         }
       />
 
+      <CsvImport />
       <FilterBar>
         <SearchInput defaultValue={params.q} placeholder="Search products" />
         <Select
@@ -160,7 +162,10 @@ export default async function AdminProductsPage({
                   </Td>
                   <Td muted>{product.category?.name ?? "—"}</Td>
                   <Td numeric>
-                    <Money amountMinor={product.dailyPriceMinor} currency={product.currency ?? currency} />
+                    <Money
+                      amountMinor={product.dailyPriceMinor}
+                      currency={product.currency ?? currency}
+                    />
                   </Td>
                   <Td numeric muted>
                     {product.weekendPriceMinor ? (
@@ -221,11 +226,6 @@ function ProductThumb({ product }: { product: Product }) {
   return (
     // Tenant images live on arbitrary hosts, so this stays a plain img.
     // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={src}
-      alt=""
-      className="h-9 w-9 shrink-0 object-cover"
-      loading="lazy"
-    />
+    <img src={src} alt="" className="h-9 w-9 shrink-0 object-cover" loading="lazy" />
   );
 }

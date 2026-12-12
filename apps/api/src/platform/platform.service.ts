@@ -1,3 +1,4 @@
+import { NotificationsService } from "../notifications/notifications.service";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PlanTier, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
@@ -10,7 +11,10 @@ import { planLimits } from "../billing/plan-limits";
  */
 @Injectable()
 export class PlatformService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async listTenants(filters: { q?: string; plan?: PlanTier; suspended?: boolean } = {}) {
     const where: Prisma.TenantWhereInput = {
@@ -39,14 +43,12 @@ export class PlatformService {
     // Revenue per tenant in one grouped query rather than one per row.
     const revenue = await this.prisma.booking.groupBy({
       by: ["tenantId"],
-      where: { isDeleted: false, statusKey: { not: "cancelled" } },
+      where: { isDeleted: false, isTest: false, statusKey: { not: "cancelled" } },
       _sum: { totalMinor: true },
       _count: { _all: true },
     });
 
-    const revenueByTenant = new Map(
-      revenue.map((row) => [row.tenantId, row._sum.totalMinor ?? 0]),
-    );
+    const revenueByTenant = new Map(revenue.map((row) => [row.tenantId, row._sum.totalMinor ?? 0]));
 
     return tenants.map((tenant) => ({
       id: tenant.id,
@@ -83,11 +85,16 @@ export class PlatformService {
 
     const [revenue, recentBookings] = await Promise.all([
       this.prisma.booking.aggregate({
-        where: { tenantId: tenant.id, isDeleted: false, statusKey: { not: "cancelled" } },
+        where: {
+          tenantId: tenant.id,
+          isDeleted: false,
+          isTest: false,
+          statusKey: { not: "cancelled" },
+        },
         _sum: { totalMinor: true },
       }),
       this.prisma.booking.findMany({
-        where: { tenantId: tenant.id, isDeleted: false },
+        where: { tenantId: tenant.id, isDeleted: false, isTest: false },
         orderBy: { createdAt: "desc" },
         take: 5,
         select: {
@@ -126,6 +133,32 @@ export class PlatformService {
     return updated;
   }
 
+  async billing(actorId: string, id: string, billingState: string, applicationFeeBps: number) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id } });
+    if (!tenant) throw new NotFoundException();
+    if (tenant.stripeSubscriptionId)
+      throw new BadRequestException("Linked subscriptions require provider review");
+    const updated = await this.prisma.tenant.update({
+      where: { id },
+      data: { billingState, applicationFeeBps },
+    });
+    if (billingState === "past_due" && tenant.billingState !== "past_due") {
+      const owners = await this.prisma.staffUser.findMany({
+        where: { tenantId: id, isActive: true, role: "OWNER" },
+        select: { email: true },
+      });
+      for (const owner of owners)
+        void this.notifications.enqueue({
+          tenantId: id,
+          to: owner.email,
+          subject: "Payment reminder for your alarent subscription",
+          html: "<p>Your subscription is past due. Please contact your account manager to settle the balance offline. No card will be charged.</p>",
+        });
+    }
+    await this.audit(actorId, id, "tenant.billing_updated", { billingState, applicationFeeBps });
+    return updated;
+  }
+
   async changePlan(actorId: string, id: string, plan: PlanTier) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id } });
     if (!tenant) throw new NotFoundException("Tenant not found");
@@ -134,7 +167,12 @@ export class PlatformService {
 
     const updated = await this.prisma.tenant.update({
       where: { id },
-      data: { plan, applicationFeeBps: limits.applicationFeeBps },
+      data: {
+        plan,
+        requestedPlan: null,
+        billingState: "offline",
+        applicationFeeBps: limits.applicationFeeBps,
+      },
     });
 
     await this.audit(actorId, id, "tenant.plan_changed", { from: tenant.plan, to: plan });
@@ -169,12 +207,12 @@ export class PlatformService {
         this.prisma.tenant.count(),
         this.prisma.tenant.count({ where: { isSuspended: true } }),
         this.prisma.tenant.count({ where: { connectOnboarded: true } }),
-        this.prisma.booking.count({ where: { isDeleted: false } }),
+        this.prisma.booking.count({ where: { isDeleted: false, isTest: false } }),
         this.prisma.booking.count({
-          where: { isDeleted: false, createdAt: { gte: thirtyDaysAgo } },
+          where: { isDeleted: false, isTest: false, createdAt: { gte: thirtyDaysAgo } },
         }),
         this.prisma.booking.aggregate({
-          where: { isDeleted: false, statusKey: { not: "cancelled" } },
+          where: { isDeleted: false, isTest: false, statusKey: { not: "cancelled" } },
           _sum: { totalMinor: true },
         }),
         this.prisma.customer.count(),
@@ -182,7 +220,7 @@ export class PlatformService {
       ]);
 
     // Subscription revenue is derived from the plan each tenant is on, since plans are the
-    // only thing Rentora itself bills for.
+    // only thing alarent itself bills for.
     const mrrMinor = byPlan.reduce(
       (sum, row) => sum + planLimits(row.plan).priceMinor * row._count._all,
       0,
@@ -244,12 +282,7 @@ export class PlatformService {
     };
   }
 
-  private audit(
-    actorId: string,
-    tenantId: string,
-    action: string,
-    meta: Record<string, unknown>,
-  ) {
+  private audit(actorId: string, tenantId: string, action: string, meta: Record<string, unknown>) {
     return this.prisma.auditLog.create({
       data: {
         tenantId,

@@ -47,16 +47,16 @@ export default async function CustomerLoginPage({
       footer={
         <span>
           No account yet?{" "}
-          <Link
-            href="/account/register"
-            className="font-medium text-signal hover:underline"
-          >
+          <Link href="/account/register" className="font-medium text-signal hover:underline">
             Create one
           </Link>
         </span>
       }
     >
       <AuthForm action={customerLoginAction} fields={fields} submitLabel="Log in" next={next} />
+      <a className="mt-4 block text-sm text-signal" href="/recover?role=customer">
+        Forgot your password?
+      </a>
     </AuthCard>
   );
 }

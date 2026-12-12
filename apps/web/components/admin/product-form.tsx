@@ -87,7 +87,10 @@ export function ProductForm({
             name="categoryId"
             label="Category"
             required
-            defaultValue={product?.categoryId ?? ""}
+            defaultValue={
+              product?.categoryId ??
+              (categories.length === 1 && categories[0]?.isActive ? categories[0].id : "")
+            }
             error={err.categoryId}
             placeholder={categories.length ? "Choose a category" : "Create a category first"}
             options={categories.map((c) => ({ value: c.id, label: c.name }))}
@@ -118,6 +121,38 @@ export function ProductForm({
             suffix={currency}
             defaultValue={minorToMajor(product?.dailyPriceMinor)}
             error={err.dailyPrice}
+          />
+          <Input
+            name="hourlyPrice"
+            label="Hourly rate"
+            suffix={currency}
+            defaultValue={minorToMajor(product?.hourlyPriceMinor)}
+            hint="Single date only. Holds the full day."
+          />
+          <Input
+            name="weeklyPrice"
+            label="Seven-day package"
+            suffix={currency}
+            defaultValue={minorToMajor(product?.weeklyPriceMinor)}
+          />
+          <Input
+            name="seasonStart"
+            type="date"
+            label="Season starts"
+            defaultValue={product?.seasonStart ?? ""}
+          />
+          <Input
+            name="seasonEnd"
+            type="date"
+            label="Season ends"
+            defaultValue={product?.seasonEnd ?? ""}
+          />
+          <Input
+            name="seasonPrice"
+            label="Seasonal daily rate"
+            suffix={currency}
+            error={err.seasonPrice}
+            defaultValue={minorToMajor(product?.seasonPriceMinor)}
           />
           <Input
             name="weekendPrice"

@@ -22,7 +22,8 @@ import {
   Tr,
 } from "@rentora/ui";
 import { TenantRowActions } from "@/components/platform/tenant-row-actions";
-import { serverGet } from "@/lib/server-api";
+import { revalidatePath } from "next/cache";
+import { serverPatch, serverGet } from "@/lib/server-api";
 import { isApiError } from "@/lib/api";
 import { getAuditLog, type PlatformTenant } from "@/lib/actions/platform";
 import { tenantSubdomain } from "@/lib/platform";
@@ -30,6 +31,8 @@ import { tenantSubdomain } from "@/lib/platform";
 export const dynamic = "force-dynamic";
 
 type TenantDetail = {
+  billingState: string;
+  requestedPlan?: string | null;
   id: string;
   name: string;
   slug: string;
@@ -106,6 +109,44 @@ export default async function PlatformTenantPage({
 
   return (
     <Page>
+      <form
+        className="mb-5 flex flex-wrap items-center gap-4 text-sm"
+        action={async (form) => {
+          "use server";
+          await serverPatch("/platform/tenants/" + tenant.id + "/billing", {
+            state: form.get("state"),
+            feeBps: Number(form.get("fee")),
+          });
+          revalidatePath("/platform/tenants/" + tenant.slug);
+        }}
+      >
+        <label>
+          Billing status{" "}
+          <select name="state" className="bg-ink" defaultValue={tenant.billingState}>
+            {["offline", "trial", "active", "past_due", "cancelled"].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Commission (basis points){" "}
+          <input
+            name="fee"
+            type="number"
+            min="0"
+            max="10000"
+            required
+            className="w-24 bg-ink"
+            defaultValue={tenant.applicationFeeBps}
+          />
+        </label>
+        <button className="text-signal">Save billing record</button>
+      </form>
+      {tenant.requestedPlan && (
+        <p className="text-signal">
+          Requested plan · {tenant.requestedPlan} · offline approval pending
+        </p>
+      )}
       <PageHeader
         breadcrumbs={
           <Breadcrumbs
@@ -130,10 +171,7 @@ export default async function PlatformTenantPage({
         <StatCard label="Products" value={tenant._count.products} />
         <StatCard label="Bookings" value={tenant._count.bookings} />
         <StatCard label="Customers" value={tenant._count.customers} />
-        <StatCard
-          label="GMV"
-          value={<Money amountMinor={tenant.gmvMinor} currency={currency} />}
-        />
+        <StatCard label="GMV" value={<Money amountMinor={tenant.gmvMinor} currency={currency} />} />
       </div>
 
       <DetailLayout

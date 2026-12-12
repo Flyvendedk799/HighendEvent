@@ -1,8 +1,8 @@
-# Rentora
+# alarent
 
-Multi-tenant SaaS for party and event equipment rental businesses. Each tenant gets a branded
-storefront, a booking engine that understands turnaround time, Stripe Connect payouts, and an
-operations console their crew can run a Saturday on.
+A multi-tenant rental platform. Merchants create a storefront, manage availability and handle bookings, handovers, returns and payments from one console. Billing runs offline.
+
+See [merchant setup and operations](docs/merchant-operations.md) for the launch flow, migrations and deployment settings.
 
 ## Architecture
 
@@ -10,7 +10,7 @@ operations console their crew can run a Saturday on.
 apps/
   web/       Next.js storefront, tenant admin, platform console, marketing
   api/       NestJS HTTP API (auth, catalog, availability, bookings, payments)
-  worker/    BullMQ consumers (transactional email, PDF, Stripe sync, SSL)
+  worker/    BullMQ consumers (transactional email, PDFs, reminders, SSL)
 packages/
   domain/    Pure domain logic (pricing, availability, delivery, booking status)
   db/        Prisma schema, migrations, client (@rentora/db)
@@ -22,7 +22,7 @@ legacy/      Original Flask single-tenant Festudlej app (behavioural reference o
 | Layer | Role |
 | --- | --- |
 | **Tenancy** | Every row is scoped by `tenantId`. Requests resolve a tenant from `X-Tenant-Slug`, a subdomain, a verified custom domain, or the caller token. |
-| **Payments** | Platform billing via Stripe Subscriptions; rental payouts via Stripe Connect Express destination charges. |
+| **Payments** | Offline plan approval, commission settings and rental payment journal. Stripe is disabled by default. |
 | **Jobs** | Redis + BullMQ for email, invoices, Connect sync, domain SSL, availability reindex. |
 | **Data** | PostgreSQL via Prisma. Migrations are committed and applied on deploy. |
 
@@ -70,15 +70,15 @@ Override them with `SEED_PLATFORM_PASSWORD`, `SEED_STAFF_PASSWORD` and
 
 ## What works without third-party keys
 
-Rentora degrades honestly rather than pretending. With no external credentials:
+The default configuration supports pickup and offline settlement.
 
 | Missing | What happens |
 | --- | --- |
 | `STRIPE_SECRET_KEY` | Checkout completes and the booking is created, and both the customer and the admin are told plainly that no card was charged. |
-| `STRIPE_WEBHOOK_SECRET` | Webhooks are accepted with a logged warning. **Set it in production** — without it, any POST could mark a booking paid. |
+| `STRIPE_WEBHOOK_SECRET` | The Stripe endpoint rejects requests. |
 | `RESEND_API_KEY` | Email is rendered and logged; the worker reports `delivered: false` rather than claiming a send. |
 | `R2_*` / `S3_*` | The media library says uploads are switched off and offers image URLs instead. |
-| `MAPBOX_ACCESS_TOKEN` | Delivery distance falls back to a deterministic estimate, labelled as such. |
+| `MAPBOX_ACCESS_TOKEN` | Pickup works. Enter location coordinates manually. Address-based delivery quotes require a geocoder. |
 
 ## Scripts
 

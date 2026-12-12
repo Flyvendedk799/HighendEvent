@@ -1,3 +1,5 @@
+import { NotificationsService } from "../notifications/notifications.service";
+import { stripeKey as activeStripeKey } from "../billing/provider";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { DeliveryType } from "@prisma/client";
@@ -6,10 +8,13 @@ import { BookingsService } from "../bookings/bookings.service";
 import { CartService, type CartOwner } from "../cart/cart.service";
 import { DeliveryService } from "../delivery/delivery.service";
 import { CouponsService } from "../coupons/coupons.service";
+import { tryGetTenantContext } from "../tenant/tenant.context";
 import { requireTenantId } from "../common/tenant.util";
 import { hashPassword } from "../auth/password";
 
 export type CheckoutInput = {
+  signedName?: string;
+  signedTerms?: string;
   owner: CartOwner;
   customerName: string;
   email: string;
@@ -34,6 +39,7 @@ export class CheckoutService {
     private readonly cart: CartService,
     private readonly delivery: DeliveryService,
     private readonly coupons: CouponsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -62,6 +68,14 @@ export class CheckoutService {
     if (!tenant) throw new NotFoundException("Tenant not found");
     if (tenant.isSuspended) throw new BadRequestException("This store is not taking bookings");
 
+    const preview = Boolean(tryGetTenantContext()?.preview);
+    if (
+      !preview &&
+      activeStripeKey() &&
+      (!tenant.connectOnboarded || !tenant.stripeConnectAccountId)
+    ) {
+      throw new BadRequestException("Online payments are unavailable for this store");
+    }
     const summary = await this.cart.summary(input.owner);
 
     if (summary.cart.items.length === 0) {
@@ -90,6 +104,13 @@ export class CheckoutService {
       ),
     );
 
+    if (
+      summary.cart.items.some(
+        (item) => isoOf(item.startDate!) !== startDate || isoOf(item.endDate!) !== endDate,
+      )
+    ) {
+      throw new BadRequestException("Use one rental period per booking");
+    }
     let deliveryFeeMinor = 0;
     let deliveryBreakdown: Record<string, unknown> | undefined;
 
@@ -124,11 +145,14 @@ export class CheckoutService {
       couponCode = quote.code;
     }
 
-    const customer = await this.upsertCustomer(tenantId, input);
+    const customer = preview ? null : await this.upsertCustomer(tenantId, input);
 
     const booking = await this.bookings.create({
       source: "ONLINE",
-      customerId: customer.id,
+      customerId: customer?.id,
+      isTest: preview,
+      signedName: input.signedName,
+      signedTerms: input.signedTerms,
       customerName: input.customerName,
       email: input.email,
       phone: input.phone,
@@ -147,6 +171,7 @@ export class CheckoutService {
       discountMinor,
       items: summary.cart.items.map((item) => ({
         productId: item.productId,
+        hours: item.hours ?? undefined,
         quantity: item.quantity,
         upsells: item.upsells.map((link) => ({
           upsellProductId: link.upsellProductId,
@@ -155,12 +180,15 @@ export class CheckoutService {
       })),
     });
 
-    if (couponCode) {
+    if (couponCode && !preview) {
       // Redeemed only once the booking exists, so an abandoned checkout does not burn a code.
       await this.coupons.redeem(couponCode);
     }
 
     const session = await this.startPayment(tenant, booking, input);
+    if (session.stub && !preview) {
+      void this.notifications.sendBookingEmail(booking.id, "booking_received");
+    }
 
     return {
       ...session,
@@ -182,9 +210,11 @@ export class CheckoutService {
     if (!tenant) throw new NotFoundException("Tenant not found");
 
     const booking = await this.prisma.booking.findFirst({
-      where: { id: input.bookingId, tenantId, isDeleted: false },
+      where: { id: input.bookingId, tenantId, isDeleted: false, isTest: false },
     });
     if (!booking) throw new NotFoundException("Booking not found");
+    if (!activeStripeKey() || !tenant.connectOnboarded)
+      throw new BadRequestException("Use the invoice to record an offline payment");
     if (booking.remainingMinor <= 0) {
       throw new BadRequestException("This booking has no outstanding balance");
     }
@@ -232,6 +262,8 @@ export class CheckoutService {
     if (!booking) throw new NotFoundException("We could not find that booking");
 
     return {
+      isTest: booking.isTest,
+      offline: Boolean(booking.stripeSessionId?.startsWith("cs_stub_")),
       bookingNo: booking.bookingNo,
       customerName: booking.customerName,
       email: booking.email,
@@ -299,7 +331,7 @@ export class CheckoutService {
     successUrl: string;
     cancelUrl: string;
   }) {
-    const stripeKey = process.env.STRIPE_SECRET_KEY;
+    const stripeKey = tryGetTenantContext()?.preview ? undefined : activeStripeKey();
 
     // Without Stripe credentials the flow still completes end to end, but it says so plainly
     // rather than presenting itself as a real payment.
@@ -310,11 +342,12 @@ export class CheckoutService {
         stub: true as const,
         id,
         url: `${params.successUrl}${separator}session_id=${id}&stub=1`,
-        message:
-          "Stripe is not configured, so no payment was taken. Set STRIPE_SECRET_KEY to charge for real.",
+        message: "No online payment taken. Arrange payment directly with the merchant.",
       };
     }
 
+    if (!params.tenant.stripeConnectAccountId)
+      throw new BadRequestException("Connect payouts before taking card payments");
     const body = new URLSearchParams();
     body.set("mode", "payment");
     body.set("success_url", params.successUrl);
@@ -389,13 +422,8 @@ export class CheckoutService {
 
     return this.prisma.customer.upsert({
       where: { tenantId_email: { tenantId, email } },
-      update: {
-        phone: input.phone,
-        address: input.address,
-        zipCode: input.zipCode,
-        city: input.city,
-        country: input.country,
-      },
+      // Guest contact details belong on the reservation. An email match does not prove account ownership.
+      update: {},
       create: {
         tenantId,
         email,

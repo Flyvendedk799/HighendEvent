@@ -47,7 +47,13 @@ export async function checkAvailabilityAction(input: {
  * one — so the number the shopper sees is the number they are charged.
  */
 export async function getQuoteAction(input: {
-  items: Array<{ productId: string; quantity: number; startDate: string; endDate: string }>;
+  items: Array<{
+    hours?: number;
+    productId: string;
+    quantity: number;
+    startDate: string;
+    endDate: string;
+  }>;
   deliveryFeeMinor?: number;
   discountMinor?: number;
 }): Promise<{ quote?: PricingBreakdown } & ActionState> {

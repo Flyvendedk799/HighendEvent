@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { availableQuantity, getAvailabilityCalendar, isAvailable } from "./availability.js";
 import { calculateDeliveryFee, haversineKm } from "./delivery.js";
-import { calculateBookingPricing, getEffectiveDailyPriceMinor } from "./pricing.js";
+import {
+  calculateItemPricing,
+  calculateBookingPricing,
+  getEffectiveDailyPriceMinor,
+} from "./pricing.js";
 import { assertTransition, canTransition } from "./booking-status.js";
 import { rentalDays } from "./types.js";
 
@@ -196,4 +200,41 @@ describe("booking status machine", () => {
   it("throws on invalid transition", () => {
     expect(() => assertTransition("pending", "returned_good")).toThrow();
   });
+});
+
+describe("rental rate precedence", () => {
+  const product = {
+    id: "p",
+    name: "Lamp",
+    currency: "DKK",
+    isActive: true,
+    dailyPriceMinor: 100,
+    hourlyPriceMinor: 15,
+    weeklyPriceMinor: 500,
+    seasonStart: "2030-01-08",
+    seasonEnd: "2030-01-09",
+    seasonPriceMinor: 250,
+  };
+  const line = { product, quantity: 2, startDate: "2030-01-01", endDate: "2030-01-01" };
+  it("uses the chosen hours and rejects a multi-day hourly reservation", () => {
+    expect(calculateItemPricing({ ...line, hours: 3 }).subtotalMinor).toBe(90);
+    expect(() => calculateItemPricing({ ...line, hours: 3, endDate: "2030-01-02" })).toThrow();
+  });
+  it("charges a full week then two seasonal dates and a standard day", () => {
+    expect(calculateItemPricing({ ...line, endDate: "2030-01-10" }).subtotalMinor).toBe(2200);
+  });
+});
+
+it("counts each unavailable asset once even with overlapping maintenance", () => {
+  const date = "2030-01-01";
+  const block = { productId: product.id, unitId: "A", startDate: date, endDate: date };
+  expect(
+    availableQuantity({
+      product,
+      startDate: date,
+      endDate: date,
+      bookings: [],
+      blackouts: [block, block],
+    }),
+  ).toBe(1);
 });
